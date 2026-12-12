@@ -345,7 +345,18 @@ export async function dispatchOutboxOnce(params?: {
       });
 
       result.failed += 1;
-      if (exhausted) result.deadLettered += 1;
+      if (exhausted) {
+        result.deadLettered += 1;
+        logError("outbox: dead-letter alert - event exhausted retries", err, {
+          level: "critical",
+          eventId: row.id,
+          eventType: row.eventType,
+          tenantId: row.tenantId,
+          attempts: row.attempts,
+          failureCode,
+          alertChannel: "ops-pager",
+        });
+      }
     }
   }
 

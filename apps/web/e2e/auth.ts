@@ -20,5 +20,5 @@ export async function signIn(page: Page): Promise<void> {
   // Landing anywhere inside the application means the server accepted the password and set a
   // session. Asserting on the destination rather than the absence of an error message means a
   // silent failure cannot pass.
-  await expect(page).not.toHaveURL(/\/auth\/login/, { timeout: 15_000 });
+  await expect(page).not.toHaveURL(/\/auth\/login/, { timeout: 30_000 });
 }

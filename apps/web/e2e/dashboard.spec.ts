@@ -7,18 +7,18 @@ test.describe("Dashboard F3.1", () => {
     await signIn(page);
     
     // Check url is home
-    await expect(page).toHaveURL(/.*\/home/);
+    await expect(page).toHaveURL(/.*\/(dashboard|home)/);
 
     // 2. View KPIs
-    await expect(page.locator("p", { hasText: "Today's sales" })).toBeVisible();
-    await expect(page.locator("h3", { hasText: "Hourly sales" })).toBeVisible();
-    await expect(page.locator("h3", { hasText: "Fast moving today" })).toBeVisible();
-    await expect(page.locator("h3", { hasText: "Recent sales" })).toBeVisible();
-    await expect(page.locator("h3", { hasText: "On shift" })).toBeVisible();
+    await expect(page.getByText("TODAY'S SALES")).toBeVisible();
+    await expect(page.locator("h2", { hasText: "Hourly sales" })).toBeVisible();
+    await expect(page.locator("h2", { hasText: "Fast-moving products" })).toBeVisible();
+    await expect(page.locator("h2", { hasText: "Recent sales" })).toBeVisible();
+    await expect(page.locator("h2", { hasText: "Store staff" })).toBeVisible();
 
     // 3. Log out via user menu
-    const fallbackTrigger = page.locator("header button").last();
-    await fallbackTrigger.click();
+    const accountTrigger = page.getByRole("button", { name: /Account menu/i });
+    await accountTrigger.click();
 
     const logoutButton = page.locator("div[role='menuitem']", { hasText: "Sign out" });
     await expect(logoutButton).toBeVisible();

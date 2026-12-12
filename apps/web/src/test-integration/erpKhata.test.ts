@@ -104,7 +104,7 @@ describe("ERPNext Khata / Receivables & Payments", () => {
               outstanding_amount: 150.0,
               grand_total: 150.0,
               posting_date: "2026-10-05",
-              due_date: "2026-10-25",
+              due_date: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
               status: "Unpaid",
             },
           ],

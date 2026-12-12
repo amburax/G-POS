@@ -20,19 +20,11 @@ function secretKey(): Buffer | null {
   return createHash("sha256").update(raw).digest();
 }
 
-/** Read-only: keys stored before AI_KEY_ENCRYPTION_KEY was required were derived from DATABASE_URL. */
-function legacyKey(): Buffer | null {
-  const raw = process.env.DATABASE_URL?.trim();
-  return raw ? createHash("sha256").update(raw).digest() : null;
-}
-
+// SEC-ENV-01: Legacy DATABASE_URL derivation removed. Fail closed if not configured.
 function decryptStored(stored: string): string | null {
-  for (const k of [secretKey(), legacyKey()]) {
-    if (!k) continue;
-    const plain = decrypt(stored, k);
-    if (plain) return plain;
-  }
-  return null;
+  const k = secretKey();
+  if (!k) return null;
+  return decrypt(stored, k);
 }
 
 export function aiKeyStorageReady(): boolean {

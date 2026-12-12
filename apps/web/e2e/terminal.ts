@@ -85,26 +85,29 @@ export async function openShift(page: Page, terminal: Terminal): Promise<void> {
   // Waited for rather than probed: the status rail renders before the terminal list has been
   // fetched, so asking "is the picker visible yet" the moment the page settles answers no, the
   // click is skipped, and nothing further ever appears.
-  await expect(picker).toBeVisible();
-  await picker.click();
-
-  // Which branch to take is decided from the server, not from the screen.
-  //
-  // Reading it off the DOM cannot be made reliable here: the open-shift button appears while the
-  // terminal's shift is still being fetched and vanishes the moment it arrives, so any check of
-  // the form "is the button there?" is answering a question whose answer is already changing. The
-  // database knows unambiguously whether this terminal carries an open shift, so that is what is
-  // asked.
   const { tenant } = await demoTenant();
   const alreadyOpen = await db.posSession.findFirst({
     where: { tenantId: tenant.id, posDeviceId: terminal.id, closedAt: null },
     select: { id: true },
   });
 
-  if (!alreadyOpen) {
-    await expect(openButton).toBeVisible();
-    await openButton.click();
+  // If the shift is already active and the terminal is automatically resumed,
+  // the picker may already be settled or bypassed.
+  if (alreadyOpen) {
+    // If shift is already open, verify or wait for shiftOpen banner
+    const isAlreadyVisible = await shiftOpen.isVisible();
+    if (!isAlreadyVisible) {
+      if (await picker.isVisible()) {
+        await picker.click();
+      }
+    }
+    await expect(shiftOpen).toBeVisible({ timeout: 15_000 });
+    return;
   }
 
-  await expect(shiftOpen).toBeVisible();
+  await expect(picker).toBeVisible({ timeout: 15_000 });
+  await picker.click();
+  await expect(openButton).toBeVisible({ timeout: 15_000 });
+  await openButton.click();
+  await expect(shiftOpen).toBeVisible({ timeout: 15_000 });
 }

@@ -7,7 +7,7 @@ import { createSale } from "@/server/sales/saleService";
 /** GST setup (owner 2026-10-16): mixed GST types on one bill, turning GST on later, bulk types. */
 
 const owner = { tenantId: IDS.tenantA, userId: IDS.ownerA, tenantRole: "OWNER" as const };
-const VALID_GSTIN = "24ABCDE1234F1Z6";
+const VALID_GSTIN = "27AAPFU0939F1ZV";
 
 beforeEach(async () => {
   await resetDatabase();

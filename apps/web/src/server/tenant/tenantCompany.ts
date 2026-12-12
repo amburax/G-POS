@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "@/server/db";
 
@@ -54,27 +55,51 @@ export async function ensureTenantCompany(
     }
 
     const baseCode = abbreviationFor(companyName).slice(0, 20);
-    let code = baseCode;
+    const code = baseCode;
 
-    if (client.company.findUnique) {
-      const existingCode = await client.company.findUnique({
-        where: { tenantId_code: { tenantId, code } },
-        select: { id: true },
-      });
-      if (existingCode) {
-        code = `${baseCode.slice(0, 16)}_${Date.now().toString(36).slice(-3)}`.toUpperCase();
+    // Atomic conflict-safe insert: prevents P2002 and 25P02 transaction aborts
+    if (typeof client.$executeRaw === "function") {
+      const companyId = randomUUID();
+      await client.$executeRaw`
+        INSERT INTO "companies" ("id", "tenantId", "name", "code", "currency", "createdAt", "updatedAt")
+        VALUES (
+          ${companyId},
+          ${tenantId},
+          ${companyName},
+          ${code},
+          ${preferredCurrency.toUpperCase()},
+          CURRENT_TIMESTAMP,
+          CURRENT_TIMESTAMP
+        )
+        ON CONFLICT ("tenantId", "code") DO NOTHING
+      `;
+    } else {
+      try {
+        await client.company.create({
+          data: {
+            tenantId,
+            name: companyName,
+            code,
+            currency: preferredCurrency.toUpperCase(),
+          },
+        });
+      } catch (err) {
+        if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) {
+          throw err;
+        }
       }
     }
 
-    company = await client.company.create({
-      data: {
-        tenantId,
-        name: companyName,
-        code,
-        currency: preferredCurrency.toUpperCase(),
-      },
+    // Always fetch canonical record
+    company = await client.company.findFirst({
+      where: { tenantId },
+      orderBy: { createdAt: "asc" },
       select: { id: true, name: true, code: true, currency: true },
     });
+  }
+
+  if (!company) {
+    throw new Error(`Failed to resolve or create company for tenant ${tenantId}`);
   }
 
   // 2. Auto-link any unlinked stores belonging to this tenant to this company

@@ -1,7 +1,7 @@
 import { db } from "@/server/db";
 import { StockMovementType, SaleStatus, PaymentStatus } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { writeAuditLog } from "@/server/identity/audit";
+import { writeAuditLog, writeAuditLogTx } from "@/server/identity/audit";
 import { enqueueOutboxEvent } from "@/server/events/outbox";
 import { applyStockMovement, movementKey } from "@/server/inventory/stockLedger";
 import { verifyApprovalPin, listApprovers } from "@/server/identity/approvalPin";
@@ -107,6 +107,36 @@ export async function cancelSale(input: CancelSaleInput) {
 
   // Atomically update sale, reverse stock, and create audit log
   const result = await db.$transaction(async (tx) => {
+    // 0. Concurrency locking on parent sale (FIN-VOID-CONC-01)
+    if (typeof tx.$queryRaw === "function") {
+      const lockedSales = await tx.$queryRaw<{ id: string; status: string }[]>`
+        SELECT "id", "status"
+        FROM "sales"
+        WHERE "id" = ${sale.id}
+          AND "tenantId" = ${input.tenantId}
+        FOR UPDATE
+      `;
+      const lockedSale = lockedSales[0];
+      if (!lockedSale) {
+        throw new CancelDomainError("NOT_FOUND", "Sale bill not found.");
+      }
+      if (lockedSale.status === SaleStatus.VOIDED) {
+        throw new CancelDomainError("ALREADY_VOIDED", "This bill has already been cancelled.");
+      }
+      if (lockedSale.status !== SaleStatus.COMPLETED) {
+        throw new CancelDomainError("INVALID_STATUS", "Only completed sales can be cancelled.");
+      }
+    }
+
+    if (typeof tx.saleReturn?.count === "function") {
+      const returnCount = await tx.saleReturn.count({
+        where: { originalSaleId: sale.id, tenantId: input.tenantId },
+      });
+      if (returnCount > 0) {
+        throw new CancelDomainError("HAS_RETURNS", "This bill has recorded customer returns. Please process return reversals instead.");
+      }
+    }
+
     // 1. Mark sale as VOIDED
     const updatedSale = await tx.sale.update({
       where: { id: sale.id },
@@ -138,6 +168,40 @@ export async function cancelSale(input: CancelSaleInput) {
       });
     }
 
+    // 3b. Reverse Khata receivable entries (Task B4)
+    const creditEntries = tx.khataReceivableEntry
+      ? await tx.khataReceivableEntry.findMany({
+          where: {
+            tenantId: input.tenantId,
+            saleId: sale.id,
+            entryType: "DEBIT_CREDIT_SALE",
+          },
+        })
+      : [];
+
+    for (const entry of creditEntries) {
+      await tx.khataReceivableEntry.create({
+        data: {
+          tenantId: entry.tenantId,
+          companyId: entry.companyId,
+          customerId: entry.customerId,
+          creditAccountId: entry.creditAccountId,
+          currency: entry.currency,
+          entryType: "CREDIT_REVERSAL",
+          amountMinor: entry.amountMinor,
+          saleId: sale.id,
+          reversalOfId: entry.id,
+          reversalOfTenantId: entry.tenantId,
+          reversalOfCompanyId: entry.companyId,
+          reversalOfCustomerId: entry.customerId,
+          reversalOfAccountId: entry.creditAccountId,
+          reversalOfCurrency: entry.currency,
+          actorUserId: input.actor.userId,
+          idempotencyKey: `VOID_REVERSAL:${entry.id}`,
+        },
+      });
+    }
+
     // 4. Outbox event: cancel this sale's ERPNext invoice. Its own event, not SaleReturnCreated — a
     // void has no SaleReturn row, so the return adapter could never find it.
     await enqueueOutboxEvent(tx, {
@@ -157,8 +221,8 @@ export async function cancelSale(input: CancelSaleInput) {
       },
     });
 
-    // 5. Audit Log
-    await writeAuditLog({
+    // 5. Transactional Audit Log boundary (Task B5)
+    await writeAuditLogTx(tx, {
       tenantId: input.tenantId,
       userId: input.actor.userId,
       action: "sale.cancelled",

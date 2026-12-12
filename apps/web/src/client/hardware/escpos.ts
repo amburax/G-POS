@@ -1,3 +1,4 @@
+import { maskPhone } from "@/lib/piiMask";
 /**
  * ESC/POS Thermal Receipt Printer Command Generator & Direct Hardware Driver
  *
@@ -253,7 +254,7 @@ export function generateEscPosReceipt(data: ReceiptData, paperWidth: PrinterPape
   p.columns(`Date: ${dateStr} ${timeStr}`, data.cashierName ? `Staff: ${data.cashierName}` : "");
 
   if (data.customerName) {
-    p.align("left").line(`Customer: ${data.customerName}${data.customerPhone ? ` (${data.customerPhone})` : ""}`);
+    p.align("left").line(`Customer: ${data.customerName}${data.customerPhone ? ` (${maskPhone(data.customerPhone)})` : ""}`);
   }
 
   p.divider("-");

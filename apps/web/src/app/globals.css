@@ -2,11 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-html {
-  zoom: 0.97;
-  -moz-transform: scale(0.97);
-  -moz-transform-origin: 0 0;
-}
+
 
 html,
 body {

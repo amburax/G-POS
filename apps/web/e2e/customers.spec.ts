@@ -8,22 +8,22 @@ test.describe("F6.1 Customer Directory", () => {
     await page.fill('input[name="email"]', E2E_EMAIL);
     await page.fill('input[name="password"]', E2E_PASSWORD);
     await page.click('button[type="submit"]');
-    await page.waitForURL("/home");
+    await page.waitForURL(/\/dashboard|\/home/);
   });
 
-  test("loads the customer due & khata page and displays ERP unavailable states", async ({ page }) => {
-    await page.goto("/customers");
+  test("loads the customer due & khata page and displays khata metrics", async ({ page }) => {
+    await page.goto("/khata");
     await expect(page.locator("text=Customer Due & Khata")).toBeVisible();
-
-    // Check ERP unavailable states (3 on page load + 1 in panel when selected, so 3 here)
-    await expect(page.locator("text=ERP receivables data not connected")).toHaveCount(3);
+    await expect(page.locator("text=Total Customers")).toBeVisible();
+    await expect(page.locator("text=Total Due Amount")).toBeVisible();
+    await expect(page.locator("text=Active Khata")).toBeVisible();
   });
 
   test("can search customers", async ({ page }) => {
     await page.goto("/customers");
-    await page.getByPlaceholder("Search by name, phone or email").fill("UnknownCustomerXYZ");
-    await page.getByPlaceholder("Search by name, phone or email").press("Enter");
-    await expect(page.getByText("No customers match “UnknownCustomerXYZ”")).toBeVisible();
+    await page.getByPlaceholder(/Search name, phone or email/i).fill("UnknownCustomerXYZ");
+    await page.getByPlaceholder(/Search name, phone or email/i).press("Enter");
+    await expect(page.getByText(/No customers match “UnknownCustomerXYZ”/i)).toBeVisible();
   });
 
   test("can open customer detail panel", async ({ page }) => {

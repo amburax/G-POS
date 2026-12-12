@@ -9,14 +9,14 @@ test.describe("Inventory Management F5", () => {
     await page.click('button[type="submit"]');
 
     // Wait for Dashboard
-    await expect(page).toHaveURL(/.*\/home/);
+    await expect(page).toHaveURL(/.*\/(dashboard|home|select-store)/);
 
     // 2. Navigate to Inventory
     await page.click("text=Inventory");
     await expect(page).toHaveURL(/.*\/inventory/);
 
     // Verify overview is visible
-    await expect(page.locator("p", { hasText: "Total Variants" })).toBeVisible();
+    await expect(page.getByText("TOTAL TRACKED")).toBeVisible();
     await expect(page.locator("h1", { hasText: "Inventory" })).toBeVisible();
 
     // 3. Receive stock
@@ -24,20 +24,12 @@ test.describe("Inventory Management F5", () => {
     await expect(page).toHaveURL(/.*\/inventory\/receipts\/new/);
 
     // Fill the receipt form
-    const variantSelect = page.locator('select[name="variantId"]');
-    await variantSelect.waitFor();
-    // we need to get a value to select
-    const firstOptionValue = await variantSelect.evaluate((el: HTMLSelectElement) => {
-      const options = Array.from(el.options);
-      return options.length > 1 ? options[1]?.value : null;
-    });
-
-    if (!firstOptionValue) {
-      console.log("No variants found to receive stock for. Skipping the rest.");
-      return;
-    }
-
-    await variantSelect.selectOption(firstOptionValue);
+    const picker = page.locator('#variantId');
+    await picker.waitFor();
+    await picker.fill("T-Shirt");
+    const option = page.locator('#variantId-list li').first();
+    await option.waitFor({ timeout: 10_000 });
+    await option.click();
     await page.fill('input[name="quantity"]', "10");
     await page.fill('input[name="reason"]', "E2E Test Receipt");
 
@@ -47,7 +39,7 @@ test.describe("Inventory Management F5", () => {
     await expect(page).toHaveURL(/.*\/inventory/);
 
     // 4. View movement history
-    await page.click("text=Movements History");
+    await page.click("text=Movements");
     await expect(page).toHaveURL(/.*\/inventory\/movements/);
 
     // Verify the receipt movement is in the list

@@ -126,7 +126,10 @@ test("a closed shift stops selling", async ({ page }) => {
   test.slow();
   const { terminal } = await readyTill(page);
 
-  await page.getByRole("button", { name: /close shift/i }).scrollIntoViewIfNeeded();
+  const details = page.locator("details");
+  if (await details.count() > 0) {
+    await details.evaluate((el: HTMLDetailsElement) => { el.open = true; });
+  }
   await page.getByRole("button", { name: /close shift/i }).click();
   await expect(page.getByText(/this shift is closed/i)).toBeVisible();
   await expect(page.getByLabel(/scan or type a barcode/i)).toBeDisabled();

@@ -134,15 +134,9 @@ export async function searchCustomers(params: {
 
   if (customers.length === 0) return [];
 
-  const dueMap = await getCustomersDueBatch({
-    tenantId: params.tenantId,
-    customerIds: customers.map((c) => c.id),
-  });
-
-  return customers.map((c) => ({
-    ...c,
-    dueMinor: dueMap.get(c.id) ?? 0,
-  }));
+  // SEC-PRIV-01: Due amounts are sensitive customer financial data and must not be exposed
+  // in general autocomplete / search results. Authorized screens fetch balance individually.
+  return customers;
 }
 
 /* ------------------------------------------------- the Customers workspace */

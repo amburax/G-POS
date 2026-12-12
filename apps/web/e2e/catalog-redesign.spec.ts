@@ -32,7 +32,7 @@ test.describe("Catalog redesign F4.1", () => {
     // ── The workspace ────────────────────────────────────────────────────────
     await page.goto("/products");
     await expect(page.getByRole("heading", { name: "Product catalog", level: 1 })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Catalog");
+    await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText(/Catalog|Products/i);
 
     // The rail's own search proves the filter pane is present. "Filters" alone is ambiguous:
     // the mobile drawer trigger carries the same word.

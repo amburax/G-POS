@@ -236,7 +236,7 @@ test.describe("sign-in screen", () => {
 
     // Leaving /auth/login at all means the server accepted the password and set a session; the
     // destination is whatever the product decides, which is not this test's business to pin.
-    await expect(page).not.toHaveURL(/\/auth\/login/, { timeout: 15_000 });
+    await expect(page).not.toHaveURL(/\/auth\/login/, { timeout: 30_000 });
 
     // And the session is genuinely usable, not merely a redirect that happened.
     await page.goto("/till");

@@ -6,10 +6,10 @@ test.describe("F5.3 New Stock Receipt validations", () => {
     await page.fill('input[name="email"]', "owner@demo.amburax.test");
     await page.fill('input[name="password"]', process.env.E2E_PASSWORD || "Passw0rd!123");
     await page.click('button[type="submit"]');
-    await expect(page).toHaveURL(/.*\/home/);
+    await expect(page).toHaveURL(/.*\/(dashboard|home|select-store)/);
 
     await page.goto("/inventory/receipts/new");
-    await expect(page.locator("h3", { hasText: "Receive Stock" })).toBeVisible();
+    await expect(page.locator("h1", { hasText: "Receive Stock" })).toBeVisible();
     await expect(page.locator("button", { hasText: "Receive Stock" })).toBeVisible();
   });
 
@@ -18,20 +18,16 @@ test.describe("F5.3 New Stock Receipt validations", () => {
     await page.fill('input[name="email"]', "owner@demo.amburax.test");
     await page.fill('input[name="password"]', process.env.E2E_PASSWORD || "Passw0rd!123");
     await page.click('button[type="submit"]');
-    await expect(page).toHaveURL(/.*\/home/);
+    await expect(page).toHaveURL(/.*\/(dashboard|home|select-store)/);
 
     await page.goto("/inventory/receipts/new");
     
     // Select first variant
-    const variantSelect = page.locator('select[name="variantId"]');
-    const firstOptionValue = await variantSelect.evaluate((el: HTMLSelectElement) => {
-      const options = Array.from(el.options);
-      return options.length > 1 ? options[1]?.value : null;
-    });
-    
-    if (firstOptionValue) {
-      await variantSelect.selectOption(firstOptionValue);
-    }
+    const picker = page.locator('#variantId');
+    await picker.fill("T-Shirt");
+    const option = page.locator('#variantId-list li').first();
+    await option.waitFor({ timeout: 10_000 });
+    await option.click();
     
     // Fill invalid quantity (0)
     const qtyInput = page.locator('input[name="quantity"]');
@@ -56,7 +52,7 @@ test.describe("F5.3 New Stock Receipt validations", () => {
     await page.fill('input[name="email"]', "cashier@demo.amburax.test");
     await page.fill('input[name="password"]', process.env.E2E_PASSWORD || "Passw0rd!123");
     await page.click('button[type="submit"]');
-    await expect(page).toHaveURL(/.*\/home/);
+    await expect(page).toHaveURL(/.*\/(dashboard|home|select-store)/);
     
     // Try to visit receipts/new
     await page.goto("/inventory/receipts/new");

@@ -102,7 +102,27 @@ export async function main(): Promise<number> {
 
   const stopRenewal = startFiscalYearRenewal(tenantIds);
   try {
-    const summary = await runOutboxWorker({ signal: controller.signal, tenantIds });
+    let lastHeartbeat = Date.now();
+    const HEARTBEAT_INTERVAL_MS = 60_000;
+    const summary = await runOutboxWorker({
+      signal: controller.signal,
+      tenantIds,
+      onCycle: (result, cycle) => {
+        const now = Date.now();
+        if (now - lastHeartbeat >= HEARTBEAT_INTERVAL_MS || cycle === 1) {
+          lastHeartbeat = now;
+          console.log(JSON.stringify({
+            level: "info",
+            scope: "outbox runner: heartbeat",
+            cycle,
+            claimed: result.claimed,
+            published: result.published,
+            failed: result.failed,
+            deadLettered: result.deadLettered,
+          }));
+        }
+      },
+    });
     console.log(JSON.stringify({ level: "info", scope: "outbox runner: stopped", ...summary }));
     return EXIT_OK;
   } catch (err) {

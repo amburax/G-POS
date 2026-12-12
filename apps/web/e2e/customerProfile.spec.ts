@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import { signIn } from "./auth";
 import { db } from "./db";
@@ -34,6 +35,7 @@ test.describe("F6.2 Customer Profile", () => {
     const rand = Math.random().toString(36).slice(2, 7);
     const otherTenant = await db.tenant.create({ 
       data: { 
+        id: randomUUID(),
         name: `Other Tenant ${rand}`, 
         slug: `other-tenant-${rand}`,
         businessType: "RETAIL",

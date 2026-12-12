@@ -30,6 +30,7 @@ describe("Returns & Exchanges Domain Foundation", () => {
     await db.saleReturnItem.deleteMany({ where: { saleReturn: { tenantId } } });
     await db.saleReturn.deleteMany({ where: { tenantId } });
     await db.stockMovement.deleteMany({ where: { tenantId } });
+    await db.stockLevel.deleteMany({ where: { tenantId } });
     await db.salePayment.deleteMany({ where: { sale: { tenantId } } });
     await db.saleItem.deleteMany({ where: { tenantId } });
     await db.sale.deleteMany({ where: { tenantId } });
@@ -116,6 +117,7 @@ describe("Returns & Exchanges Domain Foundation", () => {
         quantityDelta: -2, balanceAfter: 8, idempotencyKey: randomUUID()
       }
     });
+    await db.stockLevel.create({ data: { tenantId, storeId, variantId: variant.id, quantity: 8 } });
   });
 
   afterEach(async () => {
@@ -123,6 +125,7 @@ describe("Returns & Exchanges Domain Foundation", () => {
     await db.saleReturnItem.deleteMany({ where: { saleReturn: { tenantId } } });
     await db.saleReturn.deleteMany({ where: { tenantId } });
     await db.stockMovement.deleteMany({ where: { tenantId } });
+    await db.stockLevel.deleteMany({ where: { tenantId } });
     await db.salePayment.deleteMany({ where: { sale: { tenantId } } });
     await db.saleItem.deleteMany({ where: { tenantId } });
     await db.sale.deleteMany({ where: { tenantId } });
@@ -249,7 +252,7 @@ describe("Returns & Exchanges Domain Foundation", () => {
       tenantId: "some-other-tenant", storeId, actor: MANAGER, originalSaleId: testSaleId, idempotencyKey: randomUUID(),
       items: [{ originalSaleItemId: testItemId, quantity: 1 }],
       refundPayments: [{ method: "CASH", amountMinor: 500 }]
-    })).rejects.toThrow("Tenant isolation violation");
+    })).rejects.toThrow("Original sale not found.");
   });
 
   it("unpaid Khata return prevents cash refund", async () => {

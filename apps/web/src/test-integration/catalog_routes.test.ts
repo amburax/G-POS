@@ -10,7 +10,9 @@
  * 4. Product variant creation/update with isFreeSample
  */
 
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
+import { resetDatabase, seedTwoTenants, seedCommerce } from "./db";
 import { NextRequest } from "next/server";
 import { db } from "@/server/db";
 import { env } from "@/lib/env";
@@ -32,6 +34,9 @@ function makeRequest(url: string, method: string, token: string, body?: unknown)
 
 async function runTests() {
   console.log("=== Starting Catalog Routes Integration Tests (Real HTTP Handlers) ===");
+  await resetDatabase();
+  await seedTwoTenants();
+  await seedCommerce();
 
   // Find owner user and active store
   const user = await db.user.findFirst({
@@ -39,6 +44,12 @@ async function runTests() {
     include: { tenant: true },
   });
   assert(user, "Expected owner user to exist in test database");
+
+  // Ensure tenant is a GST registered shop so TAXABLE variants can be created
+  await db.tenant.update({
+    where: { id: user.tenantId },
+    data: { taxId: "27AAPFU0939F1ZV" },
+  });
 
   const store = await db.store.findFirst({
     where: { tenantId: user.tenantId },
@@ -259,9 +270,8 @@ async function runTests() {
   console.log("\n=== ALL 4 INTEGRATION TEST SUITES PASSED SUCCESSFULLY ===");
 }
 
-runTests()
-  .then(() => process.exit(0))
-  .catch((err) => {
-    console.error("\n❌ Test execution failed:", err);
-    process.exit(1);
+describe("catalog routes HTTP handlers", () => {
+  it("executes all 4 integration test suites", async () => {
+    await runTests();
   });
+});

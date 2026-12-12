@@ -23,11 +23,11 @@ function getSecretKey(): Buffer {
 
 function readKeys(): Buffer[] {
   const keys: Buffer[] = [];
-  const s = process.env.AI_KEY_ENCRYPTION_KEY?.trim();
-  if (s && s.length >= 32) keys.push(createHash("sha256").update(s).digest());
-  for (const legacy of [process.env.DATABASE_URL?.trim(), "amburax-pos-commerce-secret-key-32b"]) {
-    if (legacy) keys.push(createHash("sha256").update(legacy).digest());
+  const s = process.env.COMMERCE_ENCRYPTION_KEY?.trim() || process.env.AI_KEY_ENCRYPTION_KEY?.trim();
+  if (s && s.length >= 32) {
+    keys.push(createHash("sha256").update(s).digest());
   }
+  // SEC-ENV-01: Hardcoded secrets and DATABASE_URL derivations have been removed.
   return keys;
 }
 

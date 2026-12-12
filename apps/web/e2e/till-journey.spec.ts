@@ -188,6 +188,10 @@ test("a merchant adds a terminal, pairs it, and rings up a real sale", async ({ 
 
   // ── HANDOVER: the shift closes cleanly ────────────────────────────────────────────────────
   await page.getByRole("button", { name: /new bill/i }).click();
+  const details = page.locator("details");
+  if (await details.count() > 0) {
+    await details.evaluate((el: HTMLDetailsElement) => { el.open = true; });
+  }
   await page.getByRole("button", { name: /close shift/i }).click();
   await expect(page.getByText(/this shift is closed/i)).toBeVisible();
 });

@@ -7,7 +7,7 @@ test.describe("Catalog Management F4", () => {
     await signIn(page);
     
     // Check url is home
-    await expect(page).toHaveURL(/.*\/home/);
+    await expect(page).toHaveURL(/.*\/(dashboard|home|select-store)/);
 
     // 2. Go to products
     await page.click("text=Products");

@@ -77,6 +77,10 @@ import { OfflineIndicatorPill } from "@/client/pos/OfflineIndicatorPill";
 import { evaluatePromotions } from "@/server/promotions/promotionEngine";
 import { useActivePromotions } from "@/server/promotions/promotionsStore";
 import { playPosBeep } from "@/client/pos/posSound";
+import { usePosKeyboard } from "@/client/pos/usePosKeyboard";
+import { QuickCashCalculator } from "@/client/pos/QuickCashCalculator";
+import { CartMobileDrawer } from "@/client/pos/CartMobileDrawer";
+import { ToastContainer } from "@/client/ui/PosToast";
 
 interface CatalogHit {
   variantId: string;
@@ -385,6 +389,7 @@ export function PosTerminal(props: {
   const [discountOpen, setDiscountOpen] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [retrieveModalOpen, setRetrieveModalOpen] = useState(false);
   const [offerModalOpen, setOfferModalOpen] = useState(false);
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
@@ -1220,64 +1225,49 @@ export function PosTerminal(props: {
   const itemCount = cart.reduce((a, b) => a + b.quantity, 0);
   const customerArea = useRef<HTMLDivElement>(null);
 
-  // F8 completes the sale, as the reference labels it. It presses the real button, so every
-  // rule that disables the button (empty cart, unbalanced split, a sale in flight) applies.
-  // F5 opens "New customer", as the action tile labels it.
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "F5") return;
-      event.preventDefault();
-      openPicker(true, "new");
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [openPicker]);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "F6") return;
-      event.preventDefault();
-      setOfferModalOpen((o) => !o);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "F7") return;
-      event.preventDefault();
-      setSalesPersonModalOpen((o) => !o);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "F8") return;
-      const button = document.getElementById("complete-sale-btn") as HTMLButtonElement | null;
-      if (!button || button.disabled) return;
-      event.preventDefault();
-      button.click();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "F1") {
-        event.preventDefault();
-        setHelpModalOpen((o) => !o);
-      } else if (event.key === "F9") {
-        event.preventDefault();
+  // Centralized keyboard shortcuts and global barcode scanner interception
+  usePosKeyboard(
+    {
+      onSearchFocus: () => searchInput.current?.focus(),
+      onBarcodeFocus: () => searchInput.current?.focus(),
+      onHoldBill: () => {
+        if (cart.length > 0 && !submitting) void handleHoldBill();
+      },
+      onRetrieveBill: () => {
+        if (!submitting) setRetrieveModalOpen((o) => !o);
+      },
+      onCustomerSelect: () => openPicker(true, "new"),
+      onOffersToggle: () => setOfferModalOpen((o) => !o),
+      onSalespersonToggle: () => setSalesPersonModalOpen((o) => !o),
+      onCompleteSale: () => {
+        const button = document.getElementById("complete-sale-btn") as HTMLButtonElement | null;
+        if (button && !button.disabled) button.click();
+      },
+      onQuickCash: () => {
+        setMethod("CASH");
         playPosBeep("drawer");
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+      },
+      onQuickUpi: () => {
+        setMethod("UPI");
+      },
+      onQuickCard: () => {
+        setMethod("CARD");
+      },
+      onHelpToggle: () => setHelpModalOpen((o) => !o),
+      onEscape: () => {
+        setRetrieveModalOpen(false);
+        setOfferModalOpen(false);
+        setSalesPersonModalOpen(false);
+        setHelpModalOpen(false);
+        setLineDiscountLine(null);
+        setMoreActionsModalOpen(false);
+        setDiscountOpen(false);
+        setBillNoteOpen(false);
+        setSelectedProductVariants(null);
+      },
+    },
+    searchInput
+  );
 
   return (
     <>
@@ -2252,62 +2242,14 @@ export function PosTerminal(props: {
               })}
             </div>
 
-            {/* Cash: amount received, quick tender, balance */}
+            {/* Cash: Quick Cash Calculator with Denominations and Real-Time Change Guidance */}
             {method === "CASH" && (
-              <div className="mt-2 space-y-1.5">
-                <div className="flex items-center justify-between gap-3">
-                  <label htmlFor="amount-received" className="text-[12px] font-medium text-slate-700">
-                    Amount Received
-                  </label>
-                  <div className="relative">
-                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">
-                      ₹
-                    </span>
-                    <input
-                      id="amount-received"
-                      className="min-h-11 lg:h-8 w-32 rounded-lg border border-slate-200 bg-white pl-7 pr-2.5 text-right text-[14px] font-bold tabular-nums text-slate-900 outline-none transition-colors placeholder:font-normal placeholder:text-slate-500 focus:border-sky-500 focus:ring-4 focus:ring-sky-500/15"
-                      type="number"
-                      value={amountReceived ?? ""}
-                      onChange={(e) => setAmountReceived(e.target.value ? parseFloat(e.target.value) : null)}
-                      placeholder="0.00"
-                      inputMode="decimal"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {tenderSuggestions(totals.totalMinor).map((amount) => (
-                    <button
-                      key={amount}
-                      type="button"
-                      onClick={() => setAmountReceived(amount)}
-                      className="amb-press amb-focus min-h-11 cursor-pointer rounded-md border border-sky-200 bg-white text-[11.5px] font-semibold tabular-nums text-sky-700 transition-colors hover:bg-sky-50"
-                    >
-                      ₹{amount.toLocaleString("en-IN")}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setAmountReceived(totals.totalMinor / 100)}
-                    className="amb-press amb-focus min-h-11 cursor-pointer rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-                  >
-                    Exact
-                  </button>
-                </div>
-                {/* Short while under the total, change when over, settled when exact. Words carry the meaning, not colour. */}
-                {(() => {
-                  const tenderedMinor = amountReceived == null ? null : Math.round(amountReceived * 100);
-                  const deltaMinor = tenderedMinor == null ? null : tenderedMinor - totals.totalMinor;
-                  const label = deltaMinor == null ? "Balance" : deltaMinor > 0 ? "Change due" : deltaMinor < 0 ? "Short by" : "Balance";
-                  const tone = deltaMinor == null ? "text-slate-500" : deltaMinor > 0 ? "text-emerald-600" : deltaMinor < 0 ? "text-rose-600" : "text-emerald-600";
-                  return (
-                    <div className="flex items-center justify-between" aria-live="polite">
-                      <span className="text-[12px] font-medium text-slate-700">{label}</span>
-                      <span className={`text-[14px] font-bold tabular-nums ${tone}`}>
-                        {deltaMinor == null ? "Enter amount" : deltaMinor === 0 ? formatMinor(0) : formatMinor(Math.abs(deltaMinor))}
-                      </span>
-                    </div>
-                  );
-                })()}
+              <div className="mt-2">
+                <QuickCashCalculator
+                  totalMinor={totals.totalMinor}
+                  amountReceived={amountReceived}
+                  onAmountChange={setAmountReceived}
+                />
               </div>
             )}
 
@@ -2633,6 +2575,57 @@ export function PosTerminal(props: {
           </div>
         </aside>
       </div>
+
+      {/* Mobile & Tablet floating cart bar and drawer */}
+      {itemCount > 0 && (
+        <CartMobileDrawer
+          itemCount={itemCount}
+          totalMinor={totals.totalMinor}
+          isOpen={mobileDrawerOpen}
+          onOpenChange={setMobileDrawerOpen}
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3">
+              <span className="text-[13px] font-semibold text-slate-700">Total Payable</span>
+              <span className="text-[18px] font-bold text-slate-900">{formatMinor(totals.totalMinor)}</span>
+            </div>
+            <div className="space-y-2">
+              <p className="text-[12px] font-medium text-slate-500">Cart Items ({itemCount})</p>
+              <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                {cart.map((line) => {
+                  const variantDesc = [line.size, line.colour].filter(Boolean).join(" / ") || line.sku;
+                  const lineTotal = line.unitPriceMinor * line.quantity;
+                  return (
+                    <div key={line.variantId} className="flex items-center justify-between p-3 text-[13px]">
+                      <div className="min-w-0 flex-1 pr-2">
+                        <p className="truncate font-semibold text-slate-900">{line.productName}</p>
+                        <p className="text-[11px] text-slate-500">{variantDesc} &middot; {formatMinor(line.unitPriceMinor)}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold tabular-nums text-slate-700">x{line.quantity}</span>
+                        <span className="font-bold tabular-nums text-slate-900">{formatMinor(lineTotal)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setMobileDrawerOpen(false);
+                const button = document.getElementById("complete-sale-btn") as HTMLButtonElement | null;
+                if (button && !button.disabled) button.click();
+              }}
+              className="amb-press flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-[15px] font-bold text-white shadow-md hover:bg-emerald-700 active:bg-emerald-800"
+            >
+              <ShoppingCart className="h-5 w-5" />
+              <span>{submitting ? "Completing..." : "Complete Checkout (F8)"}</span>
+            </button>
+          </div>
+        </CartMobileDrawer>
+      )}
 
       <RetrieveBillModal 
         open={retrieveModalOpen} 
@@ -3016,6 +3009,9 @@ export function PosTerminal(props: {
           void scanBarcodeValue(barcode);
         }}
       />
+
+      {/* Non-blocking POS Toast notifications */}
+      <ToastContainer />
     </>
   );
 }

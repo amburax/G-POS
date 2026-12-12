@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   const token = (await cookies()).get(env.SESSION_COOKIE_NAME)?.value;
   const resolved = await resolvePosContext(token);
-  
+
   let tenantId: string;
   let userId: string;
   let tenantRole: "OWNER" | "STAFF";
@@ -22,11 +22,20 @@ export async function POST(req: NextRequest) {
     tenantRole = resolved.context.tenantRole;
     membershipRole = resolved.context.membershipRole;
   } else {
-    // Local development loop support
-    const authHeader = req.headers.get("x-internal-sync");
-    if (authHeader === "local-admin") {
-      tenantId = "bcf0a2a0-224a-4133-a2b3-e7f698d766c8";
-      userId = "cmv7oe2xa000d13vzfppe7ld2";
+    // Authenticated machine-to-machine service access using pre-shared secret
+    const authHeader = req.headers.get("authorization");
+    const requestedTenantId = req.headers.get("x-amburax-tenant-id");
+
+    const configuredSecret = env.INTERNAL_SERVICE_KEY;
+    const isBearerAuth =
+      configuredSecret &&
+      authHeader &&
+      authHeader.startsWith("Bearer ") &&
+      authHeader.slice(7).trim() === configuredSecret;
+
+    if (isBearerAuth && requestedTenantId && requestedTenantId.trim()) {
+      tenantId = requestedTenantId.trim();
+      userId = "sys:sync-service";
       tenantRole = "OWNER";
       membershipRole = "STORE_MANAGER";
     } else {

@@ -74,6 +74,8 @@ const schema = z.object({
     .string()
     .optional()
     .transform((v) => v === "true"),
+  INTERNAL_SERVICE_KEY: z.string().optional(),
+  AI_KEY_ENCRYPTION_KEY: z.string().min(32).optional(),
 });
 
 export const env = schema.parse({
@@ -111,4 +113,6 @@ export const env = schema.parse({
   POS_PAIRING_TTL_MINUTES: process.env.POS_PAIRING_TTL_MINUTES,
   POS_ACTIVATE_MAX_PER_WINDOW: process.env.POS_ACTIVATE_MAX_PER_WINDOW,
   DEV_INVITE_LINK_ECHO: process.env.NODE_ENV === "production" ? "false" : process.env.DEV_INVITE_LINK_ECHO,
+  INTERNAL_SERVICE_KEY: process.env.INTERNAL_SERVICE_KEY,
+  AI_KEY_ENCRYPTION_KEY: process.env.AI_KEY_ENCRYPTION_KEY,
 });

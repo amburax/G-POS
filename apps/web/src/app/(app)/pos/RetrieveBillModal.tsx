@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { formatMinor } from "@/server/sales/saleTotals";
 import { X, History, Trash2, Clock, User, Package } from "lucide-react";
+import { showToast } from "@/client/ui/PosToast";
 
 interface HeldBillItem {
   id: string;
@@ -84,7 +85,6 @@ export function RetrieveBillModal({ open, onClose, onRetrieve }: RetrieveBillMod
   }, [open, onClose]);
 
   const handleDiscard = async (bill: HeldBill) => {
-    if (!window.confirm("Discard this held bill? Its items will not be restored.")) return;
     setActionError(null);
     try {
       const res = await fetch(`/api/v1/sales/held-bills/${bill.id}/discard`, {
@@ -96,9 +96,19 @@ export function RetrieveBillModal({ open, onClose, onRetrieve }: RetrieveBillMod
         const errData = await res.json().catch(() => null);
         throw new Error(errData?.message || "Failed to discard bill");
       }
+      showToast({
+        type: "info",
+        title: "Bill Discarded",
+        message: "Held bill was permanently discarded.",
+      });
       fetchBills();
     } catch (err: any) {
       setActionError(err.message);
+      showToast({
+        type: "error",
+        title: "Discard Failed",
+        message: err.message,
+      });
     }
   };
 
@@ -115,13 +125,29 @@ export function RetrieveBillModal({ open, onClose, onRetrieve }: RetrieveBillMod
         throw new Error(data?.message || "Failed to resume bill");
       }
       if (data?.warnings && Array.isArray(data.warnings) && data.warnings.length > 0) {
-        alert("Stock Notice:\n" + data.warnings.join("\n"));
+        showToast({
+          type: "warning",
+          title: "Stock Notice",
+          message: data.warnings.join("\n"),
+          durationMs: 6000,
+        });
+      } else {
+        showToast({
+          type: "success",
+          title: "Bill Retrieved",
+          message: "Held items restored to cart.",
+        });
       }
       // Use the full bill from the resume response: it includes variant+product data
       // needed to restore the cart. The list-version bill only carries minimal variant info.
       onRetrieve(data?.heldBill ?? bill);
     } catch (err: any) {
       setActionError(err.message);
+      showToast({
+        type: "error",
+        title: "Failed to Resume Bill",
+        message: err.message,
+      });
       fetchBills(); // refresh list in case it was already claimed
     }
   };

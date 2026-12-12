@@ -10,7 +10,10 @@ const mockDb = {
   $transaction: vi.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx)),
 };
 vi.mock("@/server/db", () => ({ db: mockDb }));
-vi.mock("@/server/identity/audit", () => ({ writeAuditLog: vi.fn(async () => {}) }));
+vi.mock("@/server/identity/audit", () => ({
+  writeAuditLog: vi.fn(async () => {}),
+  writeAuditLogTx: vi.fn(async () => {}),
+}));
 vi.mock("@/server/events/outbox", () => ({ enqueueOutboxEvent: vi.fn(async () => {}) }));
 vi.mock("@/server/inventory/stockLedger", () => ({ applyStockMovement: vi.fn(async () => {}), movementKey: {} }));
 vi.mock("@/server/identity/approvalPin", () => ({ verifyApprovalPin: vi.fn(), listApprovers: vi.fn() }));

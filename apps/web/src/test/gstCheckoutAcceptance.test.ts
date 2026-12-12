@@ -14,12 +14,18 @@ const mockTx = {
   saleItem: {
     createMany: vi.fn(),
   },
+  stockMovement: {
+    createMany: vi.fn(),
+  },
+  pendingPriceChange: {
+    findMany: vi.fn(async () => []),
+  },
   // createSale reads each line's weighted average cost inside the transaction; none recorded here.
   stockLevel: {
     findMany: vi.fn(async () => []),
   },
   // Decision 36: createSale checks active stock reservations; none exist here.
-  $queryRaw: vi.fn(async () => [{ q: null }]),
+  $queryRaw: vi.fn(async () => [{ quantity: 10, q: null }]),
 };
 
 const mockDb = {
@@ -52,7 +58,10 @@ const mockDb = {
 };
 
 vi.mock("@/server/db", () => ({ db: mockDb }));
-vi.mock("@/server/identity/audit", () => ({ writeAuditLog: vi.fn(async () => {}) }));
+vi.mock("@/server/identity/audit", () => ({
+  writeAuditLog: vi.fn(async () => {}),
+  writeAuditLogTx: vi.fn(async () => {}),
+}));
 vi.mock("@/server/events/outbox", () => ({ enqueueOutboxEvent: vi.fn(async () => ({} as any)) }));
 vi.mock("@/server/inventory/stockLedger", () => ({
   applyStockMovement: vi.fn(async () => {}),
@@ -66,7 +75,7 @@ vi.mock("@/server/pos/posSessionService", () => ({
 }));
 
 const { createSale } = await import("@/server/sales/saleService");
-const { writeAuditLog } = await import("@/server/identity/audit");
+const { writeAuditLog, writeAuditLogTx } = await import("@/server/identity/audit");
 const { enqueueOutboxEvent } = await import("@/server/events/outbox");
 const { applyStockMovement } = await import("@/server/inventory/stockLedger");
 
@@ -142,9 +151,10 @@ describe("GST Checkout Acceptance Tests (Offline Mocks)", () => {
       expect(mockDb.$transaction).not.toHaveBeenCalled();
       expect(mockTx.sale.create).not.toHaveBeenCalled();
       expect(mockTx.saleItem.createMany).not.toHaveBeenCalled();
-      expect(applyStockMovement).not.toHaveBeenCalled();
+      expect(mockTx.stockMovement.createMany).not.toHaveBeenCalled();
       expect(enqueueOutboxEvent).not.toHaveBeenCalled();
       expect(writeAuditLog).not.toHaveBeenCalled();
+      expect(writeAuditLogTx).not.toHaveBeenCalled();
     });
   });
 
@@ -318,9 +328,10 @@ describe("GST Checkout Acceptance Tests (Offline Mocks)", () => {
       expect(mockDb.$transaction).not.toHaveBeenCalled();
       expect(mockTx.sale.create).not.toHaveBeenCalled();
       expect(mockTx.saleItem.createMany).not.toHaveBeenCalled();
-      expect(applyStockMovement).not.toHaveBeenCalled();
+      expect(mockTx.stockMovement.createMany).not.toHaveBeenCalled();
       expect(enqueueOutboxEvent).not.toHaveBeenCalled();
       expect(writeAuditLog).not.toHaveBeenCalled();
+      expect(writeAuditLogTx).not.toHaveBeenCalled();
     });
 
     it("computes multi-line mixed-rate cart (discounts are disabled, so none is applied)", async () => {
@@ -411,16 +422,14 @@ describe("GST Checkout Acceptance Tests (Offline Mocks)", () => {
         ],
       });
 
-      // Verify stock movement ledger entries for both variants
-      expect(applyStockMovement).toHaveBeenCalledTimes(2);
-      expect(applyStockMovement).toHaveBeenCalledWith(
-        mockTx,
-        expect.objectContaining({ variantId: "var-polo-1", quantityDelta: -2, type: "SALE" }),
-      );
-      expect(applyStockMovement).toHaveBeenCalledWith(
-        mockTx,
-        expect.objectContaining({ variantId: "var-blazer-1", quantityDelta: -1, type: "SALE" }),
-      );
+      // Verify stock movement ledger entries for both variants (CAP-01 bulk insert)
+      expect(mockTx.stockMovement.createMany).toHaveBeenCalledTimes(1);
+      expect(mockTx.stockMovement.createMany).toHaveBeenCalledWith({
+        data: expect.arrayContaining([
+          expect.objectContaining({ variantId: "var-polo-1", quantityDelta: -2, type: "SALE" }),
+          expect.objectContaining({ variantId: "var-blazer-1", quantityDelta: -1, type: "SALE" }),
+        ]),
+      });
 
       // Verify outbox event creation with exact payload
       expect(enqueueOutboxEvent).toHaveBeenCalledTimes(1);
@@ -439,8 +448,8 @@ describe("GST Checkout Acceptance Tests (Offline Mocks)", () => {
         }),
       );
 
-      // Verify audit log
-      expect(writeAuditLog).toHaveBeenCalledTimes(1);
+      // Verify audit log (Task B5: writeAuditLogTx inside transaction)
+      expect(writeAuditLogTx).toHaveBeenCalledTimes(1);
       expect(result.sale.erpSyncStatus).toBe("PENDING");
     });
   });

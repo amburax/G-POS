@@ -78,7 +78,7 @@ test.describe("Full Onboarding Journey for Entirely New Shop", () => {
     console.log(`  Password: ${ownerPassword}`);
 
     // ── 7. VERIFY NEW SHOP DASHBOARD & CATALOG NAVIGATION ──────────────────────────
-    await page.goto("/home");
+    await page.goto("/dashboard");
     await expect(page.locator("h1, h2").first()).toBeVisible();
 
     // Navigate to Products
@@ -89,7 +89,7 @@ test.describe("Full Onboarding Journey for Entirely New Shop", () => {
     // Navigate to Offers & Create First Custom Offer for the new shop
     await page.goto("/offers");
     await page.waitForLoadState("networkidle");
-    await expect(page.getByRole("heading", { name: /Active Promotional Schemes & Bundles/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Active Promotional Schemes & Bundles|Active Offers/i })).toBeVisible();
 
     const offerTitle = `Grand Opening 10% Off`;
     await page.getByRole("button", { name: /Create Custom Offer/i }).click();
@@ -103,7 +103,7 @@ test.describe("Full Onboarding Journey for Entirely New Shop", () => {
     await page.goto("/pos");
     await page.waitForLoadState("networkidle");
     await page.keyboard.press("F6");
-    await expect(page.getByText(/Active Offers & Counter Schemes/i)).toBeVisible();
+    await expect(page.getByText(/(Active )?Offers & Counter Schemes/i)).toBeVisible();
     await expect(page.getByText(offerTitle)).toBeVisible();
     await page.getByRole("button", { name: /Done/i }).click();
 

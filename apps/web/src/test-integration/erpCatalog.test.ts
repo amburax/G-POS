@@ -30,7 +30,7 @@ describe("ERPNext Catalog Sync (Outbox)", () => {
     const tenantId = IDS.tenantA;
     await db.tenant.update({
       where: { id: tenantId },
-      data: { erpnextProvisionStatus: "PROVISIONED", erpnextCompanyId: "Amburax Retail", erpnextSiteId: "test-site.local" },
+      data: { erpnextProvisionStatus: "PROVISIONED", erpnextCompanyId: "Amburax Retail", erpnextSiteId: "test-site.local", taxId: "27AAPFU0939F1ZV" },
     });
     const uom = await db.uom.findFirst({ where: { tenantId } });
     const created = await createProduct({

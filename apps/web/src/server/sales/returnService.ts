@@ -5,6 +5,7 @@ import { enqueueOutboxEvent } from "@/server/events/outbox";
 import { canAuthorizeReturn } from "@/server/sales/returnRoles";
 import { canHandleCash, expectedDrawerCash, lockSession } from "@/server/pos/cashRegister";
 import { onReturnCompleted } from "@/server/loyalty/loyalty";
+import { writeAuditLogTx } from "@/server/identity/audit";
 
 export class ReturnDomainError extends Error {
   constructor(public code: string, message: string) {
@@ -87,7 +88,7 @@ export async function createReturn(input: CreateReturnInput) {
   }
 
   if (sale.tenantId !== input.tenantId) {
-    throw new ReturnDomainError("FORBIDDEN", "Tenant isolation violation.");
+    throw new ReturnDomainError("NOT_FOUND", "Original sale not found.");
   }
 
   if (sale.storeId !== input.storeId) {
@@ -143,10 +144,31 @@ export async function createReturn(input: CreateReturnInput) {
   // 4. Atomic Concurrency & Stock Validation
   try {
   return await db.$transaction(async (tx) => {
+    // 4a. Concurrency locking on parent sale (FIN-RET-CONC-01)
+    if (tx.sale) {
+      const lockedSales = await tx.$queryRaw<{ id: string; status: string }[]>`
+        SELECT "id", "status"
+        FROM "sales"
+        WHERE "id" = ${sale.id}
+          AND "tenantId" = ${input.tenantId}
+        FOR UPDATE
+      `;
+      if (!lockedSales[0] || lockedSales[0].status !== SaleStatus.COMPLETED) {
+        throw new ReturnDomainError("BAD_REQUEST", "Cannot return an incomplete sale.");
+      }
+    }
+
     let totalCalculatedRefundMinor = 0;
     const returnItemsData: any[] = [];
 
-    for (const returnReq of input.items) {
+    // Deterministic sorting by variantId to prevent deadlocks
+    const sortedItems = [...input.items].sort((a, b) => {
+      const va = sale.items.find((i) => i.id === a.originalSaleItemId)?.variantId ?? "";
+      const vb = sale.items.find((i) => i.id === b.originalSaleItemId)?.variantId ?? "";
+      return va.localeCompare(vb);
+    });
+
+    for (const returnReq of sortedItems) {
       if (returnReq.quantity <= 0) {
         throw new ReturnDomainError("BAD_REQUEST", "Return quantity must be positive.");
       }
@@ -180,12 +202,23 @@ export async function createReturn(input: CreateReturnInput) {
         refundMinor: proratedRefundMinor,
       });
 
-      // Fetch current stock to append to balance (inside tx to ensure correct balanceAfter)
-      const latestStock = await tx.stockMovement.findFirst({
-        where: { tenantId: input.tenantId, storeId: input.storeId, variantId: originalItem.variantId },
-        orderBy: { createdAt: "desc" },
-      });
-      const currentBalance = latestStock?.balanceAfter || 0;
+      // Atomic stock_levels increment and stock movement creation (Task B2 - INV-DEFECT-01)
+      const stockLevelRows = await tx.$queryRaw<{ quantity: number }[]>`
+        INSERT INTO "stock_levels" ("id", "tenantId", "storeId", "variantId", "quantity", "updatedAt")
+        VALUES (
+          gen_random_uuid()::text,
+          ${input.tenantId},
+          ${input.storeId},
+          ${originalItem.variantId},
+          ${returnReq.quantity},
+          CURRENT_TIMESTAMP
+        )
+        ON CONFLICT ("storeId", "variantId") DO UPDATE
+          SET "quantity"  = "stock_levels"."quantity" + ${returnReq.quantity},
+              "updatedAt" = CURRENT_TIMESTAMP
+        RETURNING "quantity"
+      `;
+      const balanceAfter = stockLevelRows[0]?.quantity ?? returnReq.quantity;
 
       await tx.stockMovement.create({
         data: {
@@ -194,8 +227,11 @@ export async function createReturn(input: CreateReturnInput) {
           variantId: originalItem.variantId,
           type: StockMovementType.RETURN,
           quantityDelta: returnReq.quantity,
-          balanceAfter: currentBalance + returnReq.quantity,
+          balanceAfter,
           reason: input.reason || "RETURN",
+          referenceType: "SALE_RETURN",
+          referenceId: sale.id,
+          actorUserId: input.actor.userId,
           idempotencyKey: randomUUID(),
         }
       });
@@ -266,6 +302,20 @@ export async function createReturn(input: CreateReturnInput) {
       currency: sale.currencySnapshot,
       refundMinor: totalCalculatedRefundMinor,
       saleTotalMinor: sale.totalMinor,
+    });
+
+    // Transactional audit log boundary (Task B5)
+    await writeAuditLogTx(tx, {
+      tenantId: input.tenantId,
+      userId: input.actor.userId,
+      action: "SaleReturnCreated",
+      correlationId: randomUUID(),
+      metadata: {
+        returnId: newReturn.id,
+        saleId: sale.id,
+        storeId: input.storeId,
+        refundMinor: totalCalculatedRefundMinor,
+      },
     });
 
     return { saleReturn: newReturn, duplicate: false };

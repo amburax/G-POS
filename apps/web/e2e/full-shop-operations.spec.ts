@@ -8,7 +8,7 @@ test.describe("Full Shop 2-3 Months Operations End-to-End Suite", () => {
     await signIn(page);
 
     // 2. Dashboard & Sales Overview (Verifying 2-3 months historical metrics render)
-    await page.goto("/home");
+    await page.goto("/dashboard");
     await expect(page.locator("body")).toBeVisible();
     await page.waitForLoadState("networkidle");
 
@@ -75,7 +75,7 @@ test.describe("Full Shop 2-3 Months Operations End-to-End Suite", () => {
 
     // Open F6 Active Offers dialog and verify the custom scheme exists
     await page.keyboard.press("F6");
-    await expect(page.getByText(/Active Offers & Counter Schemes/i)).toBeVisible();
+    await expect(page.getByText(/(Active )?(Promotional Schemes & Bundles|Offers & Counter Schemes)/i)).toBeVisible();
     await expect(page.getByText(customSchemeName)).toBeVisible();
     await page.getByRole("button", { name: /Done/i }).click();
 

@@ -1,11 +1,11 @@
 import { db } from "@/server/db";
 import { Prisma, StockMovementType, SaleStatus, PaymentStatus } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { writeAuditLog } from "@/server/identity/audit";
+import { writeAuditLogTx } from "@/server/identity/audit";
 import { enqueueOutboxEvent } from "@/server/events/outbox";
 import { applyStockMovement } from "@/server/inventory/stockLedger";
 import { canAuthorizeReturn } from "@/server/sales/returnRoles";
-import { canHandleCash, expectedDrawerCash } from "@/server/pos/cashRegister";
+import { canHandleCash, expectedDrawerCash, lockSession } from "@/server/pos/cashRegister";
 import { createSale, type CreateSaleInput } from "@/server/sales/saleService";
 
 export class ExchangeDomainError extends Error {
@@ -46,11 +46,11 @@ export interface ProcessExchangeInput {
  * Unified Exchange Engine (Screen D2 / 20)
  *
  * Processes customer exchange in a single transactional step:
- * 1. Validates and processes item return (stock increment + value calculation).
- * 2. Creates the new replacement sale (stock decrement + pricing).
+ * 1. Validates and processes item return (stock increment + value calculation with discount proration).
+ * 2. Creates the new replacement sale (stock decrement + pricing with exchange credit).
  * 3. Computes net settlement:
  *    - If new sale total > return value: Customer pays difference.
- *    - If new sale total < return value: Store refunds difference to customer.
+ *    - If new sale total < return value: Store refunds difference to customer (with till drawer validation).
  *    - If equal: zero difference.
  * 4. Links both records mutually via outbox & audit trail.
  */
@@ -67,7 +67,7 @@ export async function processExchange(input: ProcessExchangeInput) {
   const replay = await findExchange(input.tenantId, exchangeId);
   if (replay) return replay;
 
-  // 1. Fetch original sale
+  // 1. Fetch original sale metadata (detailed checks re-verified under lock inside tx)
   const originalSale = await db.sale.findUnique({
     where: { id: input.originalSaleId },
     include: {
@@ -88,36 +88,63 @@ export async function processExchange(input: ProcessExchangeInput) {
     throw new ExchangeDomainError("INVALID_STATUS", "Only completed bills can be exchanged.");
   }
 
-  // Compute return value & check returnable quantities
   const saleItemMap = new Map(originalSale.items.map((i) => [i.id, i]));
-  const alreadyReturnedMap = new Map<string, number>();
-  for (const ret of originalSale.returns) {
-    for (const ri of ret.items) {
-      alreadyReturnedMap.set(ri.originalSaleItemId, (alreadyReturnedMap.get(ri.originalSaleItemId) ?? 0) + ri.quantity);
-    }
-  }
 
-  let totalReturnCreditMinor = 0;
-  for (const item of input.returnItems) {
-    const saleItem = saleItemMap.get(item.originalSaleItemId);
-    if (!saleItem) {
-      throw new ExchangeDomainError("ITEM_NOT_FOUND", `Item ${item.originalSaleItemId} not in original sale.`);
-    }
-    const alreadyReturned = alreadyReturnedMap.get(item.originalSaleItemId) ?? 0;
-    const remaining = saleItem.quantity - alreadyReturned;
-    if (item.quantity > remaining) {
-      throw new ExchangeDomainError("EXCEEDED_QUANTITY", `Cannot return ${item.quantity} of ${saleItem.nameSnapshot}. Only ${remaining} returnable.`);
-    }
-
-    const itemRefundMinor = Math.round(saleItem.lineTotalMinor * (item.quantity / saleItem.quantity));
-    totalReturnCreditMinor += itemRefundMinor;
-  }
-
-  // 2. Transact the Return, the Replacement Sale, and the Net Settlement. A concurrent request with
-  // the same key loses on SaleReturn's (tenantId, idempotencyKey) unique constraint; the catch below
-  // returns the winner's exchange instead.
+  // 2. Transact the Return, the Replacement Sale, and the Net Settlement inside a single transaction.
   const result = await db.$transaction(async (tx) => {
-    // A. Generate Sale Return
+    // 2a. Parent sale concurrency locking (FIN-EXCH-01)
+    if (typeof tx.$queryRaw === "function") {
+      const lockedSales = await tx.$queryRaw<{ id: string; status: string }[]>`
+        SELECT "id", "status"
+        FROM "sales"
+        WHERE "id" = ${originalSale.id}
+          AND "tenantId" = ${input.tenantId}
+        FOR UPDATE
+      `;
+      if (!lockedSales[0] || lockedSales[0].status !== SaleStatus.COMPLETED) {
+        throw new ExchangeDomainError("INVALID_STATUS", "Only completed bills can be exchanged.");
+      }
+    }
+
+    // 2b. Re-calculate returnable quantities under parent lock
+    const currentReturns = typeof tx.saleReturn?.findMany === "function"
+      ? await tx.saleReturn.findMany({
+          where: { originalSaleId: originalSale.id, tenantId: input.tenantId },
+          include: { items: true },
+        })
+      : originalSale.returns;
+    const alreadyReturnedMap = new Map<string, number>();
+    for (const ret of currentReturns) {
+      for (const ri of ret.items) {
+        alreadyReturnedMap.set(ri.originalSaleItemId, (alreadyReturnedMap.get(ri.originalSaleItemId) ?? 0) + ri.quantity);
+      }
+    }
+
+    let totalReturnCreditMinor = 0;
+    const returnItemsData: { originalSaleItemId: string; quantity: number; refundMinor: number }[] = [];
+    for (const item of input.returnItems) {
+      const saleItem = saleItemMap.get(item.originalSaleItemId);
+      if (!saleItem) {
+        throw new ExchangeDomainError("ITEM_NOT_FOUND", `Item ${item.originalSaleItemId} not in original sale.`);
+      }
+      const alreadyReturned = alreadyReturnedMap.get(item.originalSaleItemId) ?? 0;
+      const remaining = saleItem.quantity - alreadyReturned;
+      if (item.quantity > remaining) {
+        throw new ExchangeDomainError("EXCEEDED_QUANTITY", `Cannot return ${item.quantity} of ${saleItem.nameSnapshot}. Only ${remaining} returnable.`);
+      }
+
+      // Discount proration: refund based on net amount paid per line (lineTotal - lineDiscount)
+      const paidForLineMinor = saleItem.lineTotalMinor - (saleItem.lineDiscountMinor || 0);
+      const lineRefundMinor = Math.round(paidForLineMinor * (item.quantity / saleItem.quantity));
+      totalReturnCreditMinor += lineRefundMinor;
+      returnItemsData.push({
+        originalSaleItemId: item.originalSaleItemId,
+        quantity: item.quantity,
+        refundMinor: lineRefundMinor,
+      });
+    }
+
+    // 2c. Create Sale Return record
     const saleReturn = await tx.saleReturn.create({
       data: {
         tenantId: input.tenantId,
@@ -131,22 +158,20 @@ export async function processExchange(input: ProcessExchangeInput) {
         idempotencyKey: exchangeId,
         amburaxExchangeId: exchangeId,
         items: {
-          create: input.returnItems.map((item) => {
-            const saleItem = saleItemMap.get(item.originalSaleItemId)!;
-            const lineRefundMinor = Math.round(saleItem.lineTotalMinor * (item.quantity / saleItem.quantity));
-            return {
-              originalSaleItemId: item.originalSaleItemId,
-              quantity: item.quantity,
-              refundMinor: lineRefundMinor,
-            };
-          }),
+          create: returnItemsData,
         },
       },
     });
 
-    for (const item of input.returnItems) {
+    // 2d. Stock back to inventory with deterministic sorting to prevent deadlocks
+    const sortedReturnItems = [...input.returnItems].sort((a, b) => {
+      const va = saleItemMap.get(a.originalSaleItemId)?.variantId ?? "";
+      const vb = saleItemMap.get(b.originalSaleItemId)?.variantId ?? "";
+      return va.localeCompare(vb);
+    });
+
+    for (const item of sortedReturnItems) {
       const saleItem = saleItemMap.get(item.originalSaleItemId)!;
-      // Stock back to inventory
       await applyStockMovement(tx, {
         tenantId: input.tenantId,
         storeId: input.storeId,
@@ -160,8 +185,7 @@ export async function processExchange(input: ProcessExchangeInput) {
       });
     }
 
-    // B. Create the replacement sale in this same transaction: if it fails, the return above is
-    // rolled back with it, so a customer's return is never recorded without its replacement.
+    // 2e. Create replacement sale inside the same transaction
     const correlationId = randomUUID();
     const saleRes = await createSale({
       tx,
@@ -173,6 +197,7 @@ export async function processExchange(input: ProcessExchangeInput) {
       customerId: originalSale.customerId,
       posSessionId: input.posSessionId,
       correlationId,
+      exchangeCreditMinor: totalReturnCreditMinor,
       payment: {
         method: input.settlement.method,
         reference: input.settlement.reference,
@@ -186,8 +211,47 @@ export async function processExchange(input: ProcessExchangeInput) {
     const newSaleTotalMinor = saleRes.sale.totalMinor;
     const netDifferenceMinor = newSaleTotalMinor - totalReturnCreditMinor;
 
-    // C. Record exchange link in Audit Log
-    await writeAuditLog({
+    // 2f. Handle store refund to customer when new sale is less than return credit (FIN-EXCH-02)
+    if (netDifferenceMinor < 0) {
+      const refundDueMinor = Math.abs(netDifferenceMinor);
+      const payoutSessionId = input.posSessionId?.trim() || null;
+      if (input.settlement.method === "CASH") {
+        if (!payoutSessionId) {
+          throw new ExchangeDomainError("TILL_REQUIRED", "Choose the till the cash refund is paid from.");
+        }
+        await lockSession(tx, input.tenantId, payoutSessionId);
+        const inDrawer = await expectedDrawerCash(tx, input.tenantId, payoutSessionId);
+        if (refundDueMinor > inDrawer) {
+          throw new ExchangeDomainError(
+            "CASH_SHORT",
+            "This till doesn't hold enough cash for the exchange refund. Refund to the original UPI or card instead, or pay it from another till.",
+          );
+        }
+      }
+
+      await tx.saleReturnPayment.create({
+        data: {
+          saleReturnId: saleReturn.id,
+          method: input.settlement.method,
+          amountMinor: refundDueMinor,
+          status: PaymentStatus.CONFIRMED,
+          reference: input.settlement.reference || null,
+        },
+      });
+    }
+
+    // 2g. Enqueue SaleReturnCreated outbox event
+    await enqueueOutboxEvent(tx, {
+      tenantId: input.tenantId,
+      storeId: input.storeId,
+      eventType: "SaleReturnCreated",
+      correlationId,
+      entityId: saleReturn.id,
+      payload: { saleReturnId: saleReturn.id, exchangeId },
+    });
+
+    // 2h. Record exchange link in Audit Log transactionally (Task B5)
+    await writeAuditLogTx(tx, {
       tenantId: input.tenantId,
       userId: input.actor.userId,
       action: "sale.exchanged",

@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { parseCsv } from "./csv";
 
 /**
@@ -16,6 +15,8 @@ export async function parseImportFile(file: File): Promise<{ fileName: string; r
   }
 
   if (ext === "xlsx" || ext === "xls") {
+    // Dynamically load heavy xlsx library on demand to prevent bundling 7.5MB into initial vendor chunks
+    const XLSX = await import("xlsx");
     const buffer = await file.arrayBuffer();
     const wb = XLSX.read(buffer, { type: "array" });
     const firstSheetName = wb.SheetNames[0];

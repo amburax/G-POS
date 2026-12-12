@@ -30,21 +30,12 @@ export function CustomerPhoneCell({
 
   if (!phone) return <span className="text-tertiary">—</span>;
 
-  const display = canViewUnmasked || unmasked ? phone : formatMaskedPhone(phone);
+  // AMB-SEC-02: Phone number unmasking is strictly role-governed; unauthorized users cannot toggle reveal
+  const display = canViewUnmasked ? phone : formatMaskedPhone(phone);
 
   return (
     <div className="inline-flex items-center gap-1.5 group">
       <span className="font-mono tabular-nums text-secondary">{display}</span>
-      {!canViewUnmasked && (
-        <button
-          type="button"
-          onClick={() => setUnmasked((v) => !v)}
-          title={unmasked ? "Hide phone" : "Reveal full phone"}
-          className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 text-tertiary hover:text-primary rounded focus:opacity-100"
-        >
-          {unmasked ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-        </button>
-      )}
     </div>
   );
 }

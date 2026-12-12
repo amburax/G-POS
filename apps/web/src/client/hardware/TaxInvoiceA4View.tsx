@@ -1,3 +1,4 @@
+import { maskPhone } from "@/lib/piiMask";
 "use client";
 
 import { useMemo } from "react";
@@ -170,7 +171,7 @@ export function TaxInvoiceA4View({ receiptData }: { receiptData: ReceiptData }) 
             {receiptData.customerName || "Unregistered Retail Counter Customer"}
           </span>
           {receiptData.customerPhone && (
-            <span className="text-slate-500 ml-2">({receiptData.customerPhone})</span>
+            <span className="text-slate-500 ml-2">({maskPhone(receiptData.customerPhone)})</span>
           )}
         </div>
         {isGstRegistered ? (

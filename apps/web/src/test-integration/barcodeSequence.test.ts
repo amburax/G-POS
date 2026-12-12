@@ -39,7 +39,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await db.$disconnect();
+  await resetDatabase();
 });
 
 describe("generated barcodes", () => {

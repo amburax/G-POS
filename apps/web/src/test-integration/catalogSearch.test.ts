@@ -37,8 +37,8 @@ afterAll(async () => {
   await resetDatabase();
 });
 
-const page = (filters = {}, offset = 0) =>
-  searchCatalogPage({ tenantId: IDS.tenantA, storeId: IDS.storeA, query: "Item", filters, offset });
+const page = (filters = {}, offset = 0, limit = 30) =>
+  searchCatalogPage({ tenantId: IDS.tenantA, storeId: IDS.storeA, query: "Item", filters, offset, limit });
 
 describe("till catalogue search", () => {
   it("returns pages of 30 and says when more remain", async () => {

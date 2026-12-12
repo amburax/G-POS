@@ -40,8 +40,20 @@ export function parseCsv(input: string): string[][] {
   return rows.map((r) => r.map((c) => c.trim()));
 }
 
-/** Quote one CSV cell. */
+/**
+ * Sanitize a CSV cell against formula injection (CWE-1236).
+ * Prepends a single quote if the cell begins with formula trigger characters (=, +, -, @, \t, \r).
+ */
+export function sanitizeCsvCell(value: string): string {
+  if (/^\s*[=+\-@\t\r]/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+/** Quote and sanitize one CSV cell. */
 export function csvCell(value: string | number | null | undefined): string {
   const s = value === null || value === undefined ? "" : String(value);
-  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  const sanitized = sanitizeCsvCell(s);
+  return /[",\n\r]/.test(sanitized) ? `"${sanitized.replaceAll('"', '""')}"` : sanitized;
 }

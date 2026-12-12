@@ -158,6 +158,13 @@ export async function runOutboxWorker(
       summary.failed += result.failed;
       summary.deadLettered += result.deadLettered;
       options.onCycle?.(result, summary.cycles + 1);
+
+      // Backlog drainage: if a full batch was claimed, yield immediately (waitMs = 0)
+      // to drain backlogs rapidly instead of waiting for the full idle interval.
+      const batchLimit = options.batchSize ?? 20;
+      if (result.claimed >= batchLimit) {
+        waitMs = 0;
+      }
     } catch (err) {
       summary.errors += 1;
       waitMs = errorBackoffMs;

@@ -1,13 +1,19 @@
+const isProd = process.env.NODE_ENV === "production";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  allowedDevOrigins: [
-    "localhost:3001",
-    "127.0.0.1:3001",
-    "unnerve-amino-overbite.ngrok-free.dev",
-    "*.ngrok-free.dev",
-  ],
+  ...(isProd
+    ? {}
+    : {
+        allowedDevOrigins: [
+          "localhost:3001",
+          "127.0.0.1:3001",
+          "unnerve-amino-overbite.ngrok-free.dev",
+          "*.ngrok-free.dev",
+        ],
+      }),
   async headers() {
     return [
       {
@@ -28,6 +34,10 @@ const nextConfig = {
           {
             key: "Referrer-Policy",
             value: "strict-origin-when-cross-origin",
+          },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(self), microphone=(), geolocation=(), interest-cohort=()",
           },
           {
             key: "Content-Security-Policy",

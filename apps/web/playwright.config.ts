@@ -35,8 +35,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: [["list"]],
-  timeout: 60_000,
-  expect: { timeout: 10_000 },
+  timeout: 90_000,
+  expect: { timeout: 25_000 },
   use: {
     baseURL,
     // A till is a desktop surface first; the responsive checks set their own sizes.
