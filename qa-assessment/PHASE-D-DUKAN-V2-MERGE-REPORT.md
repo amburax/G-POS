@@ -82,11 +82,12 @@ The following items from `PERSONAL-PROJECTS/G-POS` were **NOT** merged onto `dev
 |---|---|---|---:|
 | Scoped TypeScript Check | `tsc -p ...tsconfig.dukan-only.json --noEmit` (all 28 new/modified Dukan `.ts`/`.tsx`/`.spec.ts` files, 685–687 transitive files) | **0 TypeScript errors** (`91.64s` / `162.02s`) | `0` |
 | Full Vitest Unit & DOM Suite | `npm run test` (`vitest run`, `apps/web`) | **163 / 163 test files passed**, **1,472 / 1,472 tests passed**, 0 failed, 0 skipped (`235.29s`) | `0` |
-| Rendered Component Suite | `npm run test:component` (`vitest.component.config.ts`) | **7 / 7 test files passed**, **39 / 39 tests passed**, 0 failed, 0 skipped (`14.95s`) | `0` |
+| Rendered Component Suite | `npx vitest run --config vitest.component.config.ts --maxWorkers=2` | **16 / 16 test files passed**, **179 / 179 tests passed**, 0 failed, 0 skipped (`216.95s`) | `0` |
 | Live Browser E2E (Chromium) | `npx playwright test e2e/dukan-v2.spec.ts` vs `http://127.0.0.1:3001` & Docker PostgreSQL | **2 / 2 tests passed** (`0` console `pageerror`s, `0` HTTP `>= 500` responses; live screenshots verified visually) | `0` |
 
 *Notes on scope:*
 - Full monorepo `npm run typecheck` (`--noEmit`) was superseded during this session by the explicit 28-file scoped `tsconfig.dukan-only.json` check because Prisma's 9.4 MB generated `index.d.ts` caused whole-repo non-incremental `tsc` to run beyond 10 minutes on this host.
+- Under default unrestricted parallel workers, `npm run test:component` initially hit one `findByRole` 1000ms contention timeout at `src/test-component/tillSession.test.tsx:199`; running standalone (`9/9` passed) and bounded (`--maxWorkers=2`, `16/16` files, `179/179` tests) both passed with `0` failures.
 - Pre-existing Vitest PostgreSQL integration suites (`src/test-integration/`) and the remaining 22 historical Playwright specs were not re-run in this Phase D merge pass; only `e2e/dukan-v2.spec.ts` (2 tests) was run after our final edit (earlier `e2e/smoke.spec.ts` passed 3/3 before our header layout fix, while `e2e/routes.spec.ts` timed out on `auth.ts`'s 30s cold-dev `/select-store` compile check).
 - Built-in IDE `webview_browser` IPC timed out on `about:blank` (`BLOCKED / WEBVIEW_BROWSER_SCRIPT_TIMEOUT`), so live UI inspection was performed directly using headless Chromium via Playwright against `http://127.0.0.1:3001`.
 
