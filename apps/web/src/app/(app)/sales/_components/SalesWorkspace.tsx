@@ -389,12 +389,12 @@ export function SalesWorkspace({ page, summary, analytics, carriedParams, cashie
   const MIX_COLORS = ["#2563eb", "#8b5cf6", "#f59e0b", "#10b981"];
   const status = carriedParams.status ?? "";
 
-  const tabs: { value: string | null; label: string; count: number | null }[] = [
+  const tabs: { value: string | null; label: string; count: number | null; href?: string }[] = [
     { value: "", label: "All Transactions", count: typeTotal },
     { value: "COMPLETED", label: "Sales", count: countOf("COMPLETED") },
-    { value: null, label: "Returns", count: null },
-    { value: null, label: "Exchanges", count: null },
-    { value: null, label: "Drafts", count: null },
+    { value: null, label: "Returns", count: null, href: "/sales/returns" },
+    { value: null, label: "Exchanges", count: null, href: "/sales/exchanges" },
+    { value: null, label: "Drafts", count: null, href: "/sales/drafts" },
     { value: "VOIDED", label: "Voided", count: countOf("VOIDED") },
   ];
 
@@ -751,9 +751,19 @@ export function SalesWorkspace({ page, summary, analytics, carriedParams, cashie
             {tabs.map((t) => {
               const active = t.value !== null && status === t.value;
               return t.value === null ? (
-                <button key={t.label} type="button" role="tab" aria-selected="false" disabled title={`${t.label} are not available yet`} className="h-11 shrink-0 cursor-not-allowed whitespace-nowrap px-3 text-[13px] text-tertiary">
-                  {t.label}
-                </button>
+                t.href ? (
+                  <Link
+                    key={t.label}
+                    href={t.href}
+                    className="inline-flex h-11 shrink-0 items-center whitespace-nowrap px-3 text-[13px] font-medium text-secondary transition-colors hover:text-primary-active"
+                  >
+                    {t.label}
+                  </Link>
+                ) : (
+                  <button key={t.label} type="button" role="tab" aria-selected="false" disabled title={`${t.label} are not available yet`} className="h-11 shrink-0 cursor-not-allowed whitespace-nowrap px-3 text-[13px] text-tertiary">
+                    {t.label}
+                  </button>
+                )
               ) : (
                 <button
                   key={t.label}

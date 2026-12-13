@@ -3,12 +3,14 @@
 import React, { useEffect, type ReactNode } from "react";
 import { ShoppingBag, X } from "lucide-react";
 import { formatMinor } from "@/server/sales/saleTotals";
+import type { PosLanguage } from "@/app/(app)/pos/posI18n";
 
 export interface CartMobileDrawerProps {
   itemCount: number;
   totalMinor: number;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  lang?: PosLanguage;
   children: ReactNode;
 }
 
@@ -17,6 +19,7 @@ export function CartMobileDrawer({
   totalMinor,
   isOpen,
   onOpenChange,
+  lang = "en",
   children,
 }: CartMobileDrawerProps) {
   // Lock body scroll when mobile drawer is open
@@ -51,7 +54,7 @@ export function CartMobileDrawer({
           className="amb-press flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-5 text-[14px] font-bold text-white shadow-md transition-colors hover:bg-emerald-700 active:bg-emerald-800"
         >
           <ShoppingBag className="h-4 w-4" />
-          <span>Review Cart &amp; Pay</span>
+          <span>{lang === "hi" ? "झोली देखें व भुगतान करें" : "Review Cart & Pay"}</span>
         </button>
       </div>
 
@@ -79,9 +82,11 @@ export function CartMobileDrawer({
                   <ShoppingBag className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-[15px] font-bold text-slate-900">Current Cart</h2>
+                  <h2 className="text-[15px] font-bold text-slate-900">
+                    {lang === "hi" ? "मौजूदा झोली" : "Current Cart"}
+                  </h2>
                   <p className="text-[11px] font-medium text-slate-500">
-                    {itemCount} items &middot; {formatMinor(totalMinor)}
+                    {itemCount} {lang === "hi" ? "सामान" : "items"} &middot; {formatMinor(totalMinor)}
                   </p>
                 </div>
               </div>

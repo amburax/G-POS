@@ -157,3 +157,92 @@ export async function getReturnDetail(params: {
     })),
   };
 }
+
+export interface ReturnListItem {
+  id: string;
+  originalSaleId: string;
+  originalBillNumber: string;
+  storeName: string;
+  totalRefundMinor: number;
+  status: string;
+  erpSyncStatus: string;
+  erpInvoiceId: string | null;
+  reason: string | null;
+  createdAt: Date;
+  itemsCount: number;
+}
+
+export interface ReturnsListResult {
+  items: ReturnListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * Returns register for the store workspace.
+ * Scoped strictly by `tenantId` and optionally narrowed by `storeId`.
+ */
+export async function getReturnsList(params: {
+  tenantId: string;
+  storeId?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<ReturnsListResult> {
+  const page = Math.max(1, params.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 50));
+  const skip = (page - 1) * pageSize;
+
+  const where = {
+    tenantId: params.tenantId,
+    ...(params.storeId ? { storeId: params.storeId } : {}),
+  };
+
+  const [total, rows] = await Promise.all([
+    db.saleReturn.count({ where }),
+    db.saleReturn.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip,
+      take: pageSize,
+      select: {
+        id: true,
+        originalSaleId: true,
+        status: true,
+        totalRefundMinor: true,
+        reason: true,
+        erpSyncStatus: true,
+        erpInvoiceId: true,
+        createdAt: true,
+        originalSale: {
+          select: {
+            billNumber: true,
+            store: { select: { name: true } },
+          },
+        },
+        _count: {
+          select: { items: true },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    items: rows.map((r) => ({
+      id: r.id,
+      originalSaleId: r.originalSaleId,
+      originalBillNumber: r.originalSale.billNumber,
+      storeName: r.originalSale.store.name,
+      totalRefundMinor: r.totalRefundMinor,
+      status: r.status,
+      erpSyncStatus: r.erpSyncStatus,
+      erpInvoiceId: r.erpInvoiceId,
+      reason: r.reason,
+      createdAt: r.createdAt,
+      itemsCount: r._count.items,
+    })),
+    total,
+    page,
+    pageSize,
+  };
+}

@@ -1,5 +1,6 @@
 import { db } from "@/server/db";
 import { notDraftProductWhere } from "@/server/catalog/draftFilter";
+import { extractSearchTokens } from "@/lib/searchNormalize";
 
 /**
  * Catalog and stock reads for the counter.
@@ -85,6 +86,13 @@ export async function searchCatalogPage(params: {
       ? { priceMinor: { ...(f.minPriceMinor !== undefined ? { gte: f.minPriceMinor } : {}), ...(f.maxPriceMinor !== undefined ? { lte: f.maxPriceMinor } : {}) } }
       : {};
 
+  const tokens = query.length > 0 ? extractSearchTokens(query) : [];
+  const searchOrs = tokens.flatMap((token) => [
+    { barcode: token },
+    { sku: { contains: token, mode: "insensitive" as const } },
+    { product: { name: { contains: token, mode: "insensitive" as const } } },
+  ]);
+
   const variants = await db.productVariant.findMany({
     where: {
       tenantId: params.tenantId,
@@ -93,15 +101,7 @@ export async function searchCatalogPage(params: {
       ...(f.size ? { size: eq(f.size) } : {}),
       ...(f.colour ? { colour: eq(f.colour) } : {}),
       ...price,
-      ...(query.length === 0
-        ? {}
-        : {
-            OR: [
-              { barcode: query },
-              { sku: { contains: query, mode: "insensitive" as const } },
-              { product: { name: { contains: query, mode: "insensitive" as const } } },
-            ],
-          }),
+      ...(searchOrs.length === 0 ? {} : { OR: searchOrs }),
     },
     select: {
       id: true,

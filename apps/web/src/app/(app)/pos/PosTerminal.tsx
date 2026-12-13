@@ -24,7 +24,9 @@ import {
   FileText,
   Flame,
   Footprints,
+  Grid,
   History,
+  Languages,
   Layers,
   LayoutGrid,
   Mail,
@@ -35,8 +37,10 @@ import {
   PauseCircle,
   Plus,
   Printer,
+  QrCode,
   RefreshCcw,
   ScanLine,
+  Scissors,
   Search,
   Shirt,
   ShoppingCart,
@@ -51,6 +55,8 @@ import {
   UserPlus,
   UserRound,
   Users,
+  Volume2,
+  VolumeX,
   X,
   Coins,
   Award,
@@ -76,11 +82,18 @@ import type { ScannedItem } from "@/client/pos/types";
 import { OfflineIndicatorPill } from "@/client/pos/OfflineIndicatorPill";
 import { evaluatePromotions } from "@/server/promotions/promotionEngine";
 import { useActivePromotions } from "@/server/promotions/promotionsStore";
-import { playPosBeep } from "@/client/pos/posSound";
+import { isSoundEnabled, playPosBeep, setSoundEnabled } from "@/client/pos/posSound";
 import { usePosKeyboard } from "@/client/pos/usePosKeyboard";
 import { QuickCashCalculator } from "@/client/pos/QuickCashCalculator";
 import { CartMobileDrawer } from "@/client/pos/CartMobileDrawer";
 import { ToastContainer } from "@/client/ui/PosToast";
+import { broadcastCfdEvent } from "@/lib/cfdBroadcast";
+import { POS_TRANSLATIONS, type PosLanguage } from "./posI18n";
+import { GarmentMatrixModal, type MatrixCatalogHit } from "./GarmentMatrixModal";
+import { AlterationModal, type AlterationDetails } from "./AlterationModal";
+import { UpiQrModal } from "./UpiQrModal";
+import { BarcodeTagModal, type GarmentTagData } from "./BarcodeTagModal";
+import { TillShiftModal, type TillSessionState } from "./TillShiftModal";
 
 interface CatalogHit {
   variantId: string;
@@ -132,6 +145,7 @@ interface CartLine extends PricedLine {
   originalUnitPriceMinor?: number;
   lineDiscountReason?: string;
   batchChoice?: "old" | "new";
+  alteration?: AlterationDetails;
 }
 
 interface CompletedSale {
@@ -448,6 +462,71 @@ export function PosTerminal(props: {
   const [barcodeInputVal, setBarcodeInputVal] = useState("");
   const [barcodeScanNotice, setBarcodeScanNotice] = useState<string | null>(null);
   const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
+
+  // Dukan Mode: Bilingual Vernacular UI, Audio Soundbox, Size Matrix, Alteration, UPI QR, Tags & Till
+  const [lang, setLang] = useState<PosLanguage>("en");
+  const [soundOn, setSoundOn] = useState<boolean>(true);
+  const [activeTillSession, setActiveTillSession] = useState<TillSessionState | null>(null);
+  const [matrixModalOpen, setMatrixModalOpen] = useState(false);
+  const [alterationModalOpen, setAlterationModalOpen] = useState(false);
+  const [alterationTargetId, setAlterationTargetId] = useState<string | undefined>(undefined);
+  const [upiQrModalOpen, setUpiQrModalOpen] = useState(false);
+  const [barcodeTagModalOpen, setBarcodeTagModalOpen] = useState(false);
+  const [selectedTagItem, setSelectedTagItem] = useState<GarmentTagData | null>(null);
+  const [tillModalOpen, setTillModalOpen] = useState(false);
+
+  const t = POS_TRANSLATIONS[lang];
+
+  useEffect(() => {
+    try {
+      const storedLang = window.localStorage.getItem("amburax_pos_lang");
+      if (storedLang === "hi" || storedLang === "en") setLang(storedLang);
+      setSoundOn(isSoundEnabled());
+    } catch {
+      // ignore storage availability errors
+    }
+
+    try {
+      const resumedRaw = window.sessionStorage.getItem("amburax_pos_resumed_cart");
+      if (resumedRaw) {
+        window.sessionStorage.removeItem("amburax_pos_resumed_cart");
+        const parsed = JSON.parse(resumedRaw) as CartLine[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setCart(parsed);
+          setCartNotice(`Resumed held bill loaded (${parsed.length} items).`);
+        }
+      }
+    } catch {
+      // ignore storage availability errors
+    }
+
+    let alive = true;
+    fetch("/api/v1/pos/devices")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(async (d) => {
+        if (!alive || !Array.isArray(d?.devices)) return;
+        const activeDev = d.devices.find((dev: { status: string }) => dev.status === "ACTIVE");
+        if (!activeDev) return;
+        const sRes = await fetch(`/api/v1/pos/sessions?posDeviceId=${encodeURIComponent(activeDev.id)}`);
+        if (!alive || !sRes.ok) return;
+        const sData = await sRes.json();
+        if (alive && sData?.session?.isOpen) {
+          setActiveTillSession({
+            sessionId: sData.session.id,
+            deviceId: activeDev.id,
+            deviceName: activeDev.name,
+            deviceCode: activeDev.code,
+            openedAt: sData.session.openedAt,
+            openingFloatMinor: null,
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Multi-MRP Price Selection Modal state (Collision resolver)
   const [pendingMrpItem, setPendingMrpItem] = useState<{
@@ -828,6 +907,49 @@ export function PosTerminal(props: {
   );
   const totals = computeSaleTotals(cart, totalDiscountMinor, props.slab ?? null, props.gstRegistered);
 
+  useEffect(() => {
+    if (cart.length === 0) {
+      broadcastCfdEvent({ type: "IDLE" });
+      return;
+    }
+    broadcastCfdEvent({
+      type: "CART_UPDATE",
+      payload: {
+        itemCount: cart.reduce((n, l) => n + l.quantity, 0),
+        items: cart.map((l) => ({
+          name: l.productName,
+          quantity: l.quantity,
+          priceMinor: l.unitPriceMinor,
+        })),
+        subtotalMinor: totals.subtotalMinor,
+        discountMinor: totals.discountMinor,
+        totalMinor: totals.totalMinor,
+        customerName: customer?.name,
+      },
+    });
+  }, [cart, totals.subtotalMinor, totals.discountMinor, totals.totalMinor, customer?.name]);
+
+  const handleSaveAlteration = useCallback((variantId: string, details: AlterationDetails | null) => {
+    setCart((prev) => {
+      const next = prev.map((item) =>
+        item.variantId === variantId ? { ...item, alteration: details ?? undefined } : item,
+      );
+      const summary = next
+        .filter((l) => l.alteration)
+        .map(
+          (l) =>
+            `${l.productName}: ${l.alteration!.serviceType} (${l.alteration!.instructions})`,
+        )
+        .join("; ")
+        .slice(0, 120);
+      setBillNote((cur) => {
+        if (!summary) return cur.startsWith("Alter:") ? "" : cur;
+        return `Alter: ${summary}`.slice(0, 120);
+      });
+      return next;
+    });
+  }, []);
+
   // Live: does what is typed (not yet applied) go over the cashier's 10%? Shows the approval row.
   const typedDiscountValue = Number(discountRaw);
   const typedDiscountMinor =
@@ -1033,6 +1155,7 @@ export function PosTerminal(props: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           idempotencyKey: crypto.randomUUID(),
+          posSessionId: activeTillSession?.sessionId ?? null,
           items: cart.map((c) => ({ variantId: c.variantId, quantity: c.quantity })),
         }),
       });
@@ -1134,6 +1257,7 @@ export function PosTerminal(props: {
             batchChoice: l.batchChoice,
           })),
           customerId: customer?.id ?? null,
+          posSessionId: activeTillSession?.sessionId ?? null,
           ...(totals.discountMinor > 0
             ? {
                 discountMinor: totals.discountMinor,
@@ -1207,6 +1331,14 @@ export function PosTerminal(props: {
         billNote: billNote.trim() || undefined,
       });
       playPosBeep("success");
+      broadcastCfdEvent({
+        type: "SALE_COMPLETED",
+        payload: {
+          billNumber: data.sale.billNumber,
+          totalPaidMinor: data.sale.paidMinor,
+          customerName: customer?.name,
+        },
+      });
       // The sale has decremented stock: re-read the grid so the counts are current now,
       // not on the next manual refresh.
       setCatalogVersion((v) => v + 1);
@@ -1290,9 +1422,9 @@ export function PosTerminal(props: {
           className="flex min-w-0 shrink-0 flex-col lg:min-h-0 lg:flex-1 lg:shrink"
         >
           {/* Entry modes, as the reference's underlined tabs. Products, Barcode Scan, and Quick Add now active. */}
-          <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-slate-200 bg-white px-4 sm:px-5">
             {/* The tablist holds only the tabs; the offline pill sits beside it (axe: aria-required-children). */}
-            <div role="tablist" aria-label="Product entry mode" className="flex items-end gap-4 sm:gap-8">
+            <div role="tablist" aria-label="Product entry mode" className="flex items-end gap-4 sm:gap-6">
               <button
                 type="button"
                 role="tab"
@@ -1304,7 +1436,7 @@ export function PosTerminal(props: {
                     : "text-slate-500 hover:text-slate-800"
                 }`}
               >
-                Products
+                {t.productsTab}
               </button>
               <button
                 type="button"
@@ -1317,7 +1449,7 @@ export function PosTerminal(props: {
                     : "text-slate-500 hover:text-slate-800"
                 }`}
               >
-                Barcode Scan
+                {t.scanBarcodeTab}
               </button>
               <button
                 type="button"
@@ -1330,11 +1462,63 @@ export function PosTerminal(props: {
                     : "text-slate-500 hover:text-slate-800"
                 }`}
               >
-                Quick Add
+                {t.quickAddTab}
                 <span className="rounded-full bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-800">Top 10</span>
               </button>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 py-1.5">
+              <button
+                type="button"
+                onClick={() => setTillModalOpen(true)}
+                aria-label="Till shift status"
+                title={activeTillSession ? `${t.tillActive} (${activeTillSession.deviceCode})` : t.openTill}
+                className={`hidden sm:inline-flex min-h-11 lg:min-h-0 lg:h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors ${
+                  activeTillSession
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                }`}
+              >
+                <Store className="h-3.5 w-3.5 shrink-0" />
+                <span className="whitespace-nowrap">{activeTillSession ? t.tillActive : t.openTill}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="dukan-lang-toggle"
+                onClick={() => {
+                  const nextLang: PosLanguage = lang === "en" ? "hi" : "en";
+                  setLang(nextLang);
+                  try {
+                    window.localStorage.setItem("amburax_pos_lang", nextLang);
+                  } catch {
+                    // ignore storage errors
+                  }
+                }}
+                aria-label="Toggle language between English and Hindi"
+                title="Dukan Mode Language (English / हिंदी)"
+                className="inline-flex min-h-11 lg:min-h-0 lg:h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-slate-700 transition-colors hover:border-sky-300 hover:bg-sky-50"
+              >
+                <Languages className="h-3.5 w-3.5 text-sky-600" />
+                <span className="whitespace-nowrap">{lang === "en" ? "🇮🇳 हिंदी" : "English"}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="dukan-sound-toggle"
+                onClick={() => {
+                  const next = !soundOn;
+                  setSoundOn(next);
+                  setSoundEnabled(next);
+                  if (next) playPosBeep("scan");
+                }}
+                aria-label={soundOn ? t.soundOn : t.soundOff}
+                title={soundOn ? t.soundOn : t.soundOff}
+                className="inline-flex min-h-11 min-w-11 lg:min-h-0 lg:min-w-0 lg:h-9 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs font-semibold text-slate-700 transition-colors hover:border-sky-300 hover:bg-sky-50"
+              >
+                {soundOn ? (
+                  <Volume2 className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+                )}
+              </button>
               <OfflineIndicatorPill />
             </div>
           </div>
@@ -1356,7 +1540,7 @@ export function PosTerminal(props: {
                         void scanFromSearch();
                       }}
                       aria-label="Search products"
-                      placeholder="Search products by name, SKU, barcode..."
+                      placeholder={t.searchPlaceholder}
                       className="h-11 w-full rounded-lg border border-slate-200 bg-white pl-11 pr-10 text-[13px] text-slate-900 placeholder:text-slate-500 transition-colors hover:border-slate-300 focus:border-sky-500 focus:outline-none focus:ring-4 focus:ring-sky-500/15"
                     />
                     {query && (
@@ -1815,21 +1999,56 @@ export function PosTerminal(props: {
           {/* Quick actions — not built yet, labelled as such. */}
           <div className="shrink-0 px-5 pb-4 pt-1 [@media(max-height:820px)]:pb-2">
             <div className="rounded-xl border border-slate-200 bg-white p-3">
-              <h2 className="mb-2.5 text-[15px] font-bold text-slate-900 [@media(max-height:820px)]:sr-only">Quick Actions</h2>
+              <div className="mb-2.5 flex items-center justify-between gap-2 [@media(max-height:820px)]:mb-1.5">
+                <h2 className="text-[15px] font-bold text-slate-900 [@media(max-height:820px)]:sr-only">
+                  {t.quickActions}
+                </h2>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMatrixModalOpen(true)}
+                    aria-label="Open garment size matrix"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-700 hover:border-sky-300 hover:bg-sky-50"
+                  >
+                    <Grid className="h-3.5 w-3.5 text-sky-600" />
+                    <span>{t.garmentMatrix}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAlterationTargetId(cart[0]?.variantId);
+                      setAlterationModalOpen(true);
+                    }}
+                    disabled={cart.length === 0}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-700 hover:border-amber-300 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Scissors className="h-3.5 w-3.5 text-amber-600" />
+                    <span>{t.alteration}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTillModalOpen(true)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 sm:hidden"
+                  >
+                    <Store className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>{activeTillSession ? t.tillActive : t.openTill}</span>
+                  </button>
+                </div>
+              </div>
               <div role="group" aria-label="Quick actions" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                <ActionBtn icon={<PauseCircle className="h-5 w-5" />} label="Hold Bill" hotkey="F3" onClick={handleHoldBill} disabled={cart.length === 0 || submitting} />
-                <ActionBtn icon={<History className="h-5 w-5" />} label="Retrieve Bill" hotkey="F4" onClick={() => setRetrieveModalOpen(true)} disabled={submitting} />
-                <ActionBtn icon={<UserPlus className="h-5 w-5" />} label="New Customer" hotkey="F5" onClick={() => openPicker(true, "new")} />
-                <ActionBtn icon={<BadgePercent className="h-5 w-5" />} label="Apply Offer" hotkey="F6" onClick={() => setOfferModalOpen(true)} />
+                <ActionBtn icon={<PauseCircle className="h-5 w-5" />} label={t.holdBill} hotkey="F3" onClick={handleHoldBill} disabled={cart.length === 0 || submitting} />
+                <ActionBtn icon={<History className="h-5 w-5" />} label={t.retrieveBill} hotkey="F4" onClick={() => setRetrieveModalOpen(true)} disabled={submitting} />
+                <ActionBtn icon={<UserPlus className="h-5 w-5" />} label={t.newCustomer} hotkey="F5" onClick={() => openPicker(true, "new")} />
+                <ActionBtn icon={<BadgePercent className="h-5 w-5" />} label={t.applyOffer} hotkey="F6" onClick={() => setOfferModalOpen(true)} />
                 <ActionBtn
                   icon={<UserCog className="h-5 w-5" />}
-                  label={salesPerson ? salesPerson.name.split(" ")[0]! : "Sales Person"}
+                  label={salesPerson ? salesPerson.name.split(" ")[0]! : t.salesPerson}
                   hotkey="F7"
                   onClick={() => setSalesPersonModalOpen(true)}
                 />
                 <ActionBtn
                   icon={<Ellipsis className="h-5 w-5" />}
-                  label="More Actions"
+                  label={t.moreActions}
                   onClick={() => setMoreActionsModalOpen(true)}
                 />
               </div>
@@ -1844,7 +2063,7 @@ export function PosTerminal(props: {
         >
           <div className="flex shrink-0 items-end gap-6 border-b border-slate-200 px-4">
             <h2 className="relative flex h-11 items-center text-[15px] font-semibold text-sky-700 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary">
-              Cart ({itemCount})<span className="sr-only"> items in cart</span>
+              {t.cartTitle} ({itemCount})<span className="sr-only"> items in cart</span>
             </h2>
             <button
               type="button"
@@ -1853,7 +2072,7 @@ export function PosTerminal(props: {
               aria-controls="pos-customer-area"
               className={`relative h-11 cursor-pointer text-[15px] font-medium transition-colors hover:text-slate-800 ${picker.open ? "text-sky-700 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary" : "text-slate-500"}`}
             >
-              Customer
+              {t.customer}
               {(customer?.dueMinor ?? 0) > 0 && (
                 <span aria-hidden="true" className="absolute -right-2.5 top-2.5 h-2 w-2 rounded-full bg-amber-500" />
               )}
@@ -1966,6 +2185,42 @@ export function PosTerminal(props: {
                     </p>
                     <button
                       type="button"
+                      onClick={() => {
+                        setAlterationTargetId(line.variantId);
+                        setAlterationModalOpen(true);
+                      }}
+                      title="Tailoring / Alteration note"
+                      aria-label={`Alteration for ${line.productName}`}
+                      className={`amb-focus flex min-h-11 min-w-11 lg:h-6 lg:w-6 lg:min-h-0 lg:min-w-0 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                        line.alteration
+                          ? "bg-amber-100 text-amber-800"
+                          : "text-amber-600 hover:bg-amber-50 hover:text-amber-700"
+                      }`}
+                    >
+                      <Scissors className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTagItem({
+                          productName: line.productName,
+                          sku: line.sku,
+                          barcode: line.sku,
+                          size: line.size || "Free",
+                          colour: line.colour || "Standard",
+                          priceMinor: line.unitPriceMinor,
+                          brandName: props.storeName,
+                        });
+                        setBarcodeTagModalOpen(true);
+                      }}
+                      title="Print garment barcode hang-tag"
+                      aria-label={`Print barcode tag for ${line.productName}`}
+                      className="amb-focus flex min-h-11 min-w-11 lg:h-6 lg:w-6 lg:min-h-0 lg:min-w-0 cursor-pointer items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setLineDiscountLine(line)}
                       title="Item discount (% or ₹ off)"
                       aria-label={`Apply discount on ${line.productName}`}
@@ -2045,8 +2300,8 @@ export function PosTerminal(props: {
                 <span aria-hidden="true" className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 [@media(max-height:820px)]:hidden">
                   <ScanLine className="h-5 w-5" />
                 </span>
-                <p className="text-sm font-semibold text-slate-800">Cart is empty</p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">Scan a barcode or pick a product to start a sale.</p>
+                <p className="text-sm font-semibold text-slate-800">{t.emptyCartPrompt}</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{t.emptyCartHint}</p>
               </div>
             )}
           </div>
@@ -2166,12 +2421,12 @@ export function PosTerminal(props: {
 
             <dl className="space-y-0.5 text-[12px]">
               <div className="flex items-center justify-between text-slate-600">
-                <dt>Items ({itemCount})</dt>
+                <dt>{t.itemSubtotal} ({itemCount})</dt>
                 <dd className="font-semibold tabular-nums text-slate-900">{formatMinor(totals.grossMinor)}</dd>
               </div>
               <div className="flex items-center justify-between text-slate-600">
                 <dt className="flex items-center gap-1.5">
-                  <span>Discount</span>
+                  <span>{t.discount}</span>
                   {!appliedDiscount && !discountOpen && cart.length > 0 && (
                     <button
                       type="button"
@@ -2205,11 +2460,11 @@ export function PosTerminal(props: {
                 </div>
               )}
               <div className="flex items-center justify-between text-slate-600">
-                <dt>GST / Tax</dt>
+                <dt>{t.gstTax}</dt>
                 <dd className="font-semibold tabular-nums text-slate-900">{formatMinor(totals.taxMinor)}</dd>
               </div>
               <div className="!mt-1.5 flex items-baseline justify-between rounded-md bg-sky-50 px-2 py-1">
-                <dt className="text-[14px] font-bold text-slate-900">Total Amount</dt>
+                <dt className="text-[14px] font-bold text-slate-900">{t.totalAmount}</dt>
                 <dd>
                   <span key={totals.totalMinor} className="pos-bump text-[16px] font-bold tabular-nums tracking-tight text-slate-900">
                     {formatMinor(totals.totalMinor)}
@@ -2218,11 +2473,21 @@ export function PosTerminal(props: {
               </div>
             </dl>
 
-            <p className="sr-only">Payment Mode</p>
+            <p className="sr-only">{t.paymentMode}</p>
             <div role="group" aria-label="Payment method" className="mt-2 flex gap-1">
               {PAYMENT_METHODS.map((m) => {
                 const Icon = PAYMENT_ICONS[m.value];
                 const selected = method === m.value;
+                const displayLabel =
+                  m.value === "CASH"
+                    ? t.cash
+                    : m.value === "UPI"
+                      ? t.upi
+                      : m.value === "CARD"
+                        ? t.card
+                        : m.value === "SPLIT"
+                          ? t.split
+                          : t.udharKhata;
                 return (
                   <button
                     key={m.value}
@@ -2236,19 +2501,44 @@ export function PosTerminal(props: {
                     }}
                   >
                     <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{m.label}</span>
+                    <span className="truncate">{displayLabel}</span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Cash: Quick Cash Calculator with Denominations and Real-Time Change Guidance */}
+            {method === "UPI" && (
+              <div className="mt-2 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUpiQrModalOpen(true);
+                    broadcastCfdEvent({
+                      type: "SHOW_UPI_QR",
+                      payload: {
+                        totalMinor: totals.totalMinor,
+                        upiUri: `upi://pay?pn=${encodeURIComponent(props.storeName)}&am=${(totals.totalMinor / 100).toFixed(2)}&cu=INR`,
+                        billNumber: "POS-BILL",
+                      },
+                    });
+                  }}
+                  disabled={cart.length === 0}
+                  className="amb-press amb-focus flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <QrCode className="h-4 w-4 text-emerald-700" />
+                  <span>{t.showUpiQr} ({formatMinor(totals.totalMinor)})</span>
+                </button>
+              </div>
+            )}
+
+            {/* Cash: Quick Cash Calculator with Denominations, Chillar Saver, and Real-Time Change Guidance */}
             {method === "CASH" && (
               <div className="mt-2">
                 <QuickCashCalculator
                   totalMinor={totals.totalMinor}
                   amountReceived={amountReceived}
                   onAmountChange={setAmountReceived}
+                  lang={lang}
                 />
               </div>
             )}
@@ -2570,7 +2860,7 @@ export function PosTerminal(props: {
               ) : (
                 <ShoppingCart aria-hidden="true" className="h-5 w-5" />
               )}
-              <span className="text-[15px] font-semibold">{submitting ? "Completing..." : "Complete Sale (F8)"}</span>
+              <span className="text-[15px] font-semibold">{submitting ? t.completing : t.completeSale}</span>
             </button>
           </div>
         </aside>
@@ -2583,6 +2873,7 @@ export function PosTerminal(props: {
           totalMinor={totals.totalMinor}
           isOpen={mobileDrawerOpen}
           onOpenChange={setMobileDrawerOpen}
+          lang={lang}
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between rounded-lg bg-slate-50 p-3">
@@ -3008,6 +3299,85 @@ export function PosTerminal(props: {
           setCameraScannerOpen(false);
           void scanBarcodeValue(barcode);
         }}
+      />
+
+      {/* 2D Garment Size × Colour Touch Matrix Modal */}
+      <GarmentMatrixModal
+        open={matrixModalOpen}
+        onClose={() => setMatrixModalOpen(false)}
+        lang={lang}
+        cartVariants={Object.fromEntries(cart.map((c) => [c.variantId, c.quantity]))}
+        onSelectVariant={(hit: MatrixCatalogHit) => {
+          handleScanOrSelect({
+            variantId: hit.variantId,
+            productId: hit.productId,
+            productName: hit.productName,
+            imageUrl: hit.imageUrl ?? null,
+            sku: hit.sku,
+            barcode: hit.barcode,
+            size: hit.size,
+            colour: hit.colour,
+            priceMinor: hit.priceMinor,
+            mrpMinor: hit.mrpMinor,
+            taxRateBp: hit.taxRateBp,
+            taxRateMode: hit.taxRateMode,
+            taxTreatment: hit.taxTreatment,
+            stockQuantity: hit.stockQuantity,
+            reservedQuantity: hit.reservedQuantity,
+            pendingPrices: hit.pendingPrices,
+          });
+        }}
+      />
+
+      {/* Garment Alteration & 2-Part Tailor Job Slip Modal */}
+      <AlterationModal
+        open={alterationModalOpen}
+        onClose={() => setAlterationModalOpen(false)}
+        lang={lang}
+        storeName={props.storeName}
+        customerName={customer?.name}
+        customerPhone={customer?.phone}
+        cartLines={cart.map((l) => ({
+          variantId: l.variantId,
+          productName: l.productName,
+          sku: l.sku,
+          size: l.size,
+          colour: l.colour,
+          alteration: l.alteration,
+        }))}
+        selectedVariantId={alterationTargetId}
+        onSaveAlteration={handleSaveAlteration}
+      />
+
+      {/* Scannable Store UPI Dynamic QR Modal */}
+      <UpiQrModal
+        open={upiQrModalOpen}
+        onClose={() => setUpiQrModalOpen(false)}
+        lang={lang}
+        totalMinor={totals.totalMinor}
+        storeName={props.storeName}
+        billNumber="POS-BILL"
+        onSelectUpiTender={() => setMethod("UPI")}
+      />
+
+      {/* Apparel Barcode Hang-Tag & Label Print Modal */}
+      <BarcodeTagModal
+        open={barcodeTagModalOpen}
+        onClose={() => setBarcodeTagModalOpen(false)}
+        lang={lang}
+        tagData={selectedTagItem}
+        storeName={props.storeName}
+      />
+
+      {/* Real Terminal Shift & Float Opening Modal */}
+      <TillShiftModal
+        open={tillModalOpen}
+        onClose={() => setTillModalOpen(false)}
+        lang={lang}
+        storeName={props.storeName}
+        cashierName={props.cashierName}
+        activeSession={activeTillSession}
+        onSessionUpdated={setActiveTillSession}
       />
 
       {/* Non-blocking POS Toast notifications */}
