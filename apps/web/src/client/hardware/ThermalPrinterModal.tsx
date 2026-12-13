@@ -1,6 +1,6 @@
-import { maskPhone } from "@/lib/piiMask";
 "use client";
 
+import { maskPhone } from "@/lib/piiMask";
 import { useState, useRef, useEffect } from "react";
 import {
   Printer,

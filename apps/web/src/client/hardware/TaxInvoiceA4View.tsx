@@ -1,6 +1,6 @@
-import { maskPhone } from "@/lib/piiMask";
 "use client";
 
+import { maskPhone } from "@/lib/piiMask";
 import { useMemo } from "react";
 import { type ReceiptData } from "@/client/hardware/escpos";
 import { amountInWords } from "@/client/hardware/amountInWords";

@@ -47,9 +47,9 @@ describe("tap targets are at least 44 px (bug 28)", () => {
   });
 
   it("quick-cash and Exact buttons", () => {
-    const src = read("src/app/(app)/pos/PosTerminal.tsx");
-    expect(classesNear(src, "onClick={() => setAmountReceived(amount)}")).toMatch(/min-h-11/);
-    expect(classesNear(src, "onClick={() => setAmountReceived(totals.totalMinor / 100)}")).toMatch(/min-h-11/);
+    const src = read("src/client/pos/QuickCashCalculator.tsx");
+    expect(classesNear(src, "onClick={() => onAmountChange(amount)}")).toMatch(/min-h-11/);
+    expect(classesNear(src, "onClick={() => onAmountChange(exactAmount)}")).toMatch(/min-h-11/);
   });
 
   it("Cart item discount and delete buttons in PosTerminal.tsx", () => {
@@ -73,9 +73,10 @@ describe("tap targets are at least 44 px (bug 28)", () => {
     expect(templateClassesNear(src, "aria-pressed={selected}")).toMatch(/min-h-11/);
   });
 
-  it("Checkout & tender inputs including amountReceived in PosTerminal.tsx", () => {
+  it("Checkout & tender inputs including amountReceived in PosTerminal.tsx and QuickCashCalculator.tsx", () => {
+    const quickCashSrc = read("src/client/pos/QuickCashCalculator.tsx");
+    expect(classesNear(quickCashSrc, 'id="quick-cash-amount"')).toMatch(/min-h-11/);
     const src = read("src/app/(app)/pos/PosTerminal.tsx");
-    expect(classesNear(src, 'id="amount-received"')).toMatch(/min-h-11/);
     expect(classesNear(src, 'aria-label={`Payment ${i + 1} method`}')).toMatch(/min-h-11/);
     expect(classesNear(src, 'aria-label={`Payment ${i + 1} amount`}')).toMatch(/min-h-11/);
     expect(classesNear(src, 'aria-label={`Remove payment ${i + 1}`}')).toMatch(/min-h-11/);

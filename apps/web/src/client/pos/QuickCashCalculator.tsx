@@ -71,7 +71,7 @@ export function QuickCashCalculator({
             onChange={(e) => onAmountChange(e.target.value ? parseFloat(e.target.value) : null)}
             placeholder="0.00"
             inputMode="decimal"
-            className="h-11 w-36 rounded-lg border border-slate-300 bg-white pl-7 pr-3 text-right text-[15px] font-bold tabular-nums text-slate-900 outline-none transition-colors focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
+            className="min-h-11 w-36 rounded-lg border border-slate-300 bg-white pl-7 pr-3 text-right text-[15px] font-bold tabular-nums text-slate-900 outline-none transition-colors focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15"
           />
         </div>
       </div>
