@@ -1,0 +1,329 @@
+{
+  "updated": "2026-12-24",
+  "about": "Scope registry for the G-POS control center. Every change must map to one module here. A task is ticked only when verified (implemented and covered by a passing test or a QA register); progress is ticked/total, never an estimate. Sources: PRODUCT-REQUIREMENTS-AND-GAP-REPORT (FRM 2.1, gap register 4), OPEN-ISSUES-AND-BLOCKERS, KNOWN_ISSUES, MASTER_AGENT_TASK_REGISTER, PHASE-D-DUKAN-V2-MERGE-REPORT, 2026-12-23/24 test runs.",
+  "modules": [
+    {
+      "id": "pos",
+      "name": "POS billing and checkout",
+      "status": "In progress",
+      "source": ["FRM FR-POS-01..06", "AMB-SRS-003", "AMB-MOD-001", "PHASE-C.5-EASY-UI-SECURITY-REPORT"],
+      "tasks": [
+        { "t": "Barcode resolution and keyboard-only flow", "done": true, "ref": "FR-POS-01" },
+        { "t": "Cart: 200 lines, qty 9,999, line discounts", "done": true, "ref": "FR-POS-02" },
+        { "t": "Split tender (Cash, UPI, Card, Udhar)", "done": true, "ref": "FR-POS-03" },
+        { "t": "Pure Udhar sale with zero cash", "done": true, "ref": "FR-POS-04" },
+        { "t": "Hold and recall up to 10 carts", "done": true, "ref": "FR-POS-05" },
+        { "t": "Multi-MRP batch choice", "done": true, "ref": "FR-POS-06" },
+        { "t": "Wedge scanner buffer and F1-F12 shortcuts", "done": true, "ref": "UI-SCAN-01" },
+        { "t": "Quick cash calculator", "done": true, "ref": "UI-CASH-01" },
+        { "t": "Mobile sticky cart drawer", "done": true, "ref": "UI-MOB-01" },
+        { "t": "Accessible toasts replace alert/confirm", "done": true, "ref": "UI-TOAST-01" },
+        { "t": "Checkout p95 under 350 ms over a remote database", "done": false, "ref": "PERF-GAP-01" }
+      ],
+      "defects": [{ "id": "PERF-GAP-01", "status": "Open", "title": "Checkout misses p95 < 350 ms over a remote DB" }],
+      "blockers": ["BLK-002"]
+    },
+    {
+      "id": "dukan",
+      "name": "Dukan Mode V2",
+      "status": "In progress",
+      "source": ["PHASE-D-DUKAN-V2-MERGE-REPORT", "commit 529c9f5"],
+      "tasks": [
+        { "t": "Port Dukan Mode POS onto dev", "done": true, "ref": "529c9f5" },
+        { "t": "Port hardware builders", "done": true, "ref": "529c9f5" },
+        { "t": "Port sales registers", "done": true, "ref": "529c9f5" },
+        { "t": "Component suite green after merge", "done": true, "ref": "component 179/179" },
+        { "t": "Integration suite re-run green after merge", "done": true, "ref": "integration 908/908, 54d22f9" },
+        { "t": "Full Playwright run green after merge", "done": false, "ref": "HO-01" }
+      ],
+      "defects": [{ "id": "HO-01", "status": "Open", "title": "Full Playwright suite not green on dev after Phase D" }],
+      "blockers": []
+    },
+    {
+      "id": "promotions",
+      "name": "Promotions and offers",
+      "status": "Built",
+      "source": ["FRM FR-PROMO-01..02", "AMB-MOD-002"],
+      "tasks": [
+        { "t": "Single best offer auto-evaluation", "done": true, "ref": "FR-PROMO-01" },
+        { "t": "Cashier toggle/clear offers (F6)", "done": true, "ref": "FR-PROMO-02" }
+      ],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "catalog",
+      "name": "Catalog and barcodes",
+      "status": "In progress",
+      "source": ["FRM FR-BAR-01..02", "AMB-POS-003", "e2e catalog specs"],
+      "tasks": [
+        { "t": "GS1 '21' tenant sequential barcodes", "done": true, "ref": "FR-BAR-01" },
+        { "t": "Multiple barcodes per variant", "done": true, "ref": "FR-BAR-02" },
+        { "t": "5-step Add Product wizard", "done": true, "ref": "garment product flow" },
+        { "t": "Rewrite catalog e2e spec for the 5-step wizard", "done": false, "ref": "e2e/catalog" },
+        { "t": "Renamed product found by search (catalog-redesign e2e)", "done": false, "ref": "e2e/catalog-redesign" }
+      ],
+      "defects": [
+        { "id": "E2E-CAT-01", "status": "Open", "title": "catalog spec targets the old Add Product form" },
+        { "id": "E2E-CAT-02", "status": "Open", "title": "Renamed product not found by search; possible app bug" }
+      ],
+      "blockers": []
+    },
+    {
+      "id": "inventory",
+      "name": "Inventory and stock movements",
+      "status": "In progress",
+      "source": ["FRM FR-INV-01..04", "AMB-MOD-003", "AMB-ARCH-004", "GAP-01", "GAP-09"],
+      "tasks": [
+        { "t": "Stock ledger: every change through applyStockMovement", "done": true, "ref": "FR-INV-01 / INV-DEFECT-01" },
+        { "t": "Reservations subtracted from sellable stock", "done": true, "ref": "FR-INV-02" },
+        { "t": "Reservation check-to-lock race closed", "done": false, "ref": "GAP-09" },
+        { "t": "FIFO price queue on restock", "done": true, "ref": "FR-INV-03" },
+        { "t": "Multi-store transfers with IN_TRANSIT", "done": true, "ref": "FR-INV-04" },
+        { "t": "CAP-01 set-based batch stock deduction", "done": true, "ref": "BLK-001 / TSK-013A" },
+        { "t": "Movements link navigates after a receipt (inventory e2e)", "done": false, "ref": "e2e/inventory" }
+      ],
+      "defects": [{ "id": "E2E-INV-01", "status": "Open", "title": "Movements link does not navigate after a receipt; possible app bug" }],
+      "blockers": []
+    },
+    {
+      "id": "khata",
+      "name": "Khata (customer credit ledger)",
+      "status": "In progress",
+      "source": ["FRM FR-KHT-01..04", "AMB-MOD-004", "AMB-BRD-002"],
+      "tasks": [
+        { "t": "Company-scoped credit accounts", "done": true, "ref": "FR-KHT-01" },
+        { "t": "OTP phone verify before first Udhar", "done": true, "ref": "FR-KHT-02" },
+        { "t": "Continuous Udhar without clearing overdue", "done": true, "ref": "FR-KHT-03" },
+        { "t": "Credit modes BLOCKED/LIMITED/UNLIMITED under row lock", "done": true, "ref": "FR-KHT-04" },
+        { "t": "Void reverses Khata receivable", "done": true, "ref": "GAP-03 / FIN-GHOST-01" },
+        { "t": "Debt hidden from general search", "done": true, "ref": "SEC-PRIV-01" },
+        { "t": "Customer due computed from the ledger", "done": false, "ref": "FIN-KHATA-DRIFT-01" }
+      ],
+      "defects": [{ "id": "FIN-KHATA-DRIFT-01", "status": "Open", "title": "Due computed from sales minus payments, not the ledger" }],
+      "blockers": []
+    },
+    {
+      "id": "gst",
+      "name": "GST and tax",
+      "status": "Blocked",
+      "locked": "GST",
+      "source": ["FRM FR-TAX-01..03", "AMB-SEC-002", "GAP-05", "GAP-07", "TSK-018"],
+      "tasks": [
+        { "t": "Apparel slabs 5%/12% at Rs 1,000 net line value", "done": true, "ref": "FR-TAX-01" },
+        { "t": "CGST+SGST vs IGST split stored on the sale", "done": false, "ref": "FR-TAX-02 / GAP-05" },
+        { "t": "Customer GSTIN, place of supply and HSN snapshot on the sale", "done": false, "ref": "FR-TAX-03 / GAP-07" },
+        { "t": "Chartered Accountant certifies GST maths", "done": false, "ref": "BLK-GST-01 / TSK-018" }
+      ],
+      "defects": [],
+      "blockers": ["BLK-GST-01", "TSK-018"]
+    },
+    {
+      "id": "returns",
+      "name": "Returns, exchanges and voids",
+      "status": "Built",
+      "source": ["FRM FR-RET-01..02, FR-EXC-01, FR-CAN-01", "AMB-MOD-001", "AMB-MOD-005"],
+      "tasks": [
+        { "t": "Returns against bill lines with manager PIN", "done": true, "ref": "FR-RET-01" },
+        { "t": "Cash refund bound to open till and drawer cash", "done": true, "ref": "FR-RET-02" },
+        { "t": "Exchange net settlement", "done": true, "ref": "FR-EXC-01 / FIN-EXCH-01/02" },
+        { "t": "Void returns stock and reverses Khata", "done": true, "ref": "FR-CAN-01 / TSK-013E" },
+        { "t": "Over-return race closed (row lock)", "done": true, "ref": "FIN-RET-CONC-01" },
+        { "t": "Concurrent void race closed", "done": true, "ref": "FIN-VOID-CONC-01" }
+      ],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "shifts",
+      "name": "Shifts and till reconciliation",
+      "status": "Built",
+      "source": ["FRM FR-SHF-01..03", "AMB-MOD-005"],
+      "tasks": [
+        { "t": "Shift open/close with Z-report", "done": true, "ref": "FR-SHF-01" },
+        { "t": "Pay-in/pay-out with tiered approvals", "done": true, "ref": "FR-SHF-02" },
+        { "t": "Cash variance sign-off", "done": true, "ref": "FR-SHF-03" }
+      ],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "offline",
+      "name": "Offline counter queue",
+      "status": "Waiting Owner",
+      "source": ["FRM FR-OFF-01..02", "AMB-POS-002", "GAP-02", "BLK-UI-01"],
+      "tasks": [
+        { "t": "Offline catalog cache and indicator", "done": true, "ref": "offline-catalog route, OfflineIndicatorPill" },
+        { "t": "Checkout queues bills to IndexedDB when offline", "done": false, "ref": "FR-OFF-01 / BLK-UI-01" },
+        { "t": "Replay queued bills on reconnect with idempotencyKey", "done": false, "ref": "FR-OFF-02" }
+      ],
+      "defects": [{ "id": "BLK-UI-01", "status": "Open", "title": "Offline checkout is not actually queued" }],
+      "blockers": ["Owner approval"]
+    },
+    {
+      "id": "billseq",
+      "name": "Bill numbering (CAP-02)",
+      "status": "Blocked",
+      "locked": "CAP-02",
+      "source": ["TSK-013B", "BLK-002", "GAP-06"],
+      "tasks": [
+        { "t": "Owner and CA approve CAP-02 design", "done": false, "ref": "TSK-013B" },
+        { "t": "Bill sequence without store-wide row lock", "done": false, "ref": "BLK-002" }
+      ],
+      "defects": [],
+      "blockers": ["BLK-002", "TSK-013B"]
+    },
+    {
+      "id": "erp",
+      "name": "ERPNext outbox and sync",
+      "status": "Built",
+      "source": ["FRM FR-ERP-01", "AMB-ARCH-001", "OUTBOX-WORKER-VERIFICATION"],
+      "tasks": [
+        { "t": "Outbox events in the same transaction", "done": true, "ref": "FR-ERP-01" },
+        { "t": "Standalone outbox worker", "done": true, "ref": "TSK-017" },
+        { "t": "Backoff with jitter and dead-letter alerts", "done": true, "ref": "OUTBOX-OPS-01" },
+        { "t": "Sync backdoor removed", "done": true, "ref": "SEC-BACKDOOR-01 / TSK-016" }
+      ],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "marketplace",
+      "name": "Flipkart and marketplace",
+      "status": "Waiting Owner",
+      "source": ["KNOWN_ISSUES KI-3", "OPEN-ISSUES INV-RACE-01"],
+      "tasks": [
+        { "t": "Webhook ingests marketplace orders", "done": true, "ref": "commerce/flipkart.ts" },
+        { "t": "Webhook stock change goes through the ledger", "done": false, "ref": "INV-RACE-01" },
+        { "t": "Marketplace orders become Sales (order-to-sale)", "done": false, "ref": "KI-3" }
+      ],
+      "defects": [
+        { "id": "INV-RACE-01", "status": "Open", "title": "Flipkart webhook subtracts stock directly" },
+        { "id": "KI-3", "status": "Open", "title": "Flipkart orders never become Sales" }
+      ],
+      "blockers": ["Owner decision"]
+    },
+    {
+      "id": "reports",
+      "name": "Reports and sales registers",
+      "status": "Built",
+      "source": ["PHASE-D-DUKAN-V2-MERGE-REPORT", "SEC-CSV-01"],
+      "tasks": [
+        { "t": "Sales registers", "done": true, "ref": "529c9f5" },
+        { "t": "CSV export safe from formula injection", "done": true, "ref": "SEC-CSV-01" }
+      ],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "security",
+      "name": "Auth, security and audit",
+      "status": "In progress",
+      "source": ["SECURITY-ASSESSMENT-REPORT", "PHASE-C.4-SECURITY-PRIVACY-REVIEW", "BLK-DR-01"],
+      "tasks": [
+        { "t": "Client IP spoofing removed", "done": true, "ref": "AMB-SEC-01" },
+        { "t": "Phone masking for cashiers and on receipts", "done": true, "ref": "AMB-SEC-02/03" },
+        { "t": "Cross-tenant existence oracle closed", "done": true, "ref": "AMB-SEC-04" },
+        { "t": "No hardcoded fallback secrets", "done": true, "ref": "SEC-ENV-01" },
+        { "t": "Permissions-Policy header", "done": true, "ref": "SEC-HEAD-01" },
+        { "t": "Audit writes inside the transaction", "done": true, "ref": "RISK-AUD-01" },
+        { "t": "Restore drill and DB-role protection of audit tables", "done": false, "ref": "BLK-DR-01" }
+      ],
+      "defects": [{ "id": "BLK-DR-01", "status": "Open", "title": "No restore drill; audit tables not protected at DB-role level" }],
+      "blockers": []
+    },
+    {
+      "id": "hardware",
+      "name": "Hardware and printing",
+      "status": "In progress",
+      "source": ["PHASE-D-DUKAN-V2-MERGE-REPORT", "GAP-10"],
+      "tasks": [
+        { "t": "Thermal and A4 invoice builders", "done": true, "ref": "529c9f5" },
+        { "t": "F9 sends ESC/POS drawer kick, not a beep (verify)", "done": false, "ref": "GAP-10" }
+      ],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "tenancy",
+      "name": "Multi-tenant and multi-store",
+      "status": "Built",
+      "source": ["PRODUCT-REQUIREMENTS 3.9", "CONC-COMP-01", "INT-POLICY-01"],
+      "tasks": [
+        { "t": "Tenant isolation on every query", "done": true, "ref": "3.9" },
+        { "t": "Atomic tenant company creation", "done": true, "ref": "CONC-COMP-01" },
+        { "t": "Company needed only for Khata/credit", "done": true, "ref": "INT-POLICY-01" }
+      ],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "platform",
+      "name": "Platform, QA and release",
+      "status": "Blocked",
+      "source": ["RELEASE-READINESS-REPORT", "TSK-015", "OPEN-ISSUES HO-*", "RISK-PERF-03"],
+      "tasks": [
+        { "t": "Health endpoint with DB probe", "done": true, "ref": "BLK-OPS-01" },
+        { "t": "Unit suite green", "done": true, "ref": "1,472/1,472 (2026-12-24)" },
+        { "t": "Component suite green", "done": true, "ref": "179/179" },
+        { "t": "Integration suite green", "done": true, "ref": "908/908" },
+        { "t": "Production build passes", "done": true, "ref": "npm run build" },
+        { "t": "Full Playwright suite green", "done": false, "ref": "76 pass / 4 fail before fixes" },
+        { "t": "Full typecheck finishes on Windows", "done": false, "ref": "HO-02" },
+        { "t": "Prisma singleton and short checkout connections in production", "done": false, "ref": "RISK-PERF-03" },
+        { "t": "Owner release sign-off", "done": false, "ref": "BLK-PROD-01 / TSK-015" }
+      ],
+      "defects": [
+        { "id": "RISK-PERF-03", "status": "Open", "title": "Prisma singleton not set in production" },
+        { "id": "HO-02", "status": "Open", "title": "Full typecheck times out on Windows" },
+        { "id": "HO-03", "status": "Open", "title": "routes.spec cold-compile timeout and /home has no page" }
+      ],
+      "blockers": ["BLK-PROD-01", "BLK-GST-01", "BLK-002"]
+    },
+    {
+      "id": "b2b",
+      "name": "B2B and wholesale",
+      "status": "Unmapped",
+      "source": ["docs/WHOLESALE_B2B_DISCOVERY.md", "src/server/b2b", "src/server/wholesale"],
+      "tasks": [{ "t": "Write requirement checklist from the discovery doc", "done": false, "ref": "scope" }],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "purchasing",
+      "name": "Purchasing and suppliers",
+      "status": "Unmapped",
+      "source": ["src/server/purchasing", "app/(app)/purchases", "app/(app)/suppliers"],
+      "tasks": [{ "t": "Write requirement checklist", "done": false, "ref": "scope" }],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "customers",
+      "name": "Customers and loyalty",
+      "status": "Unmapped",
+      "source": ["src/server/loyalty", "app/(app)/customers"],
+      "tasks": [{ "t": "Write requirement checklist", "done": false, "ref": "scope" }],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "staff",
+      "name": "Staff and roles",
+      "status": "Unmapped",
+      "source": ["src/server/staff", "app/(app)/staff"],
+      "tasks": [{ "t": "Write requirement checklist", "done": false, "ref": "scope" }],
+      "defects": [],
+      "blockers": []
+    },
+    {
+      "id": "ai",
+      "name": "AI assistant",
+      "status": "Unmapped",
+      "source": ["src/server/ai", "app/(app)/ai"],
+      "tasks": [{ "t": "Write requirement checklist", "done": false, "ref": "scope" }],
+      "defects": [],
+      "blockers": []
+    }
+  ]
+}

@@ -22,6 +22,15 @@ Multi-tenant Indian retail / garment / B2B-Khata POS. Next.js 16 (`apps/web`), R
 - E2E: `npx playwright test` (needs running server)
 - Scoped typecheck preferred; full `tsc --noEmit` is very slow on Windows. Use `npm run build` for full-app type safety.
 
+## Control center (tracker artifact `e853297f-14d6-4643-9999-7ab2655b9d7d`)
+- Scope lives in `qa-assessment/modules.json`. Every change maps to one module there; ideas outside it go to the artifact's Parking lot (`data/team/parking`), never built without Owner OK. Tick a task only when a test or QA register verifies it.
+- `npm run status` (also the Stop hook) writes `apps/web/.status/status.json` and `.status/sync/` docs from git and the suites' JSON reports. Never re-read QA registers just to report status.
+- "Run the queue": read `data/team/commands`, take the oldest `Queued` row (it must name a module), set it `Running`, do it, then `Done`/`Failed` with `result` and `commit`. One row at a time. Push, deploy and destructive steps still need the Owner's yes in chat.
+- While working, write `data/team/live/now` `{doing, module, state:"Working", at}`; set `state:"Idle"` when done.
+- End every task with one sync: `npm run status`, then write changed `.status/sync/` docs to `data/team/status/now` and `data/team/modules/<id>`.
+- Parallel lanes (`data/team/lanes`): one git worktree + one subagent per independent module, only when a queued "Start lane" row asks. Never for GST or CAP-02.
+- `.claude/hooks/owner-guard.mjs` blocks edits to CAP-02 and statutory GST code. Only the Owner unlocks it, by creating `.claude/owner-unlock` (12 hours). Claude never creates, edits or deletes that file.
+
 ## Docs
 - Open issues / blockers: `qa-assessment/OPEN-ISSUES-AND-BLOCKERS.md`, `docs/KNOWN_ISSUES.md`
 - Phase D merge report: `qa-assessment/PHASE-D-DUKAN-V2-MERGE-REPORT.md`

@@ -34,7 +34,8 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  reporter: [["list"]],
+  // The JSON report feeds `npm run status` (scripts/status-snapshot.mjs), the control center.
+  reporter: [["list"], ["json", { outputFile: ".status/reports/e2e.json" }]],
   timeout: 90_000,
   expect: { timeout: 25_000 },
   use: {

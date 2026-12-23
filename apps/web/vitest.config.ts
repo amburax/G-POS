@@ -16,7 +16,12 @@ export default defineConfig({
     //
     // The guard reporter fails the run when a worker fails to start or a scheduled file never
     // ran; without it Vitest prints "N passed (N)" and the missing files are simply absent.
-    reporters: ["default", "./vitest-support/workerStartGuard.ts"],
+    // The JSON report feeds `npm run status` (scripts/status-snapshot.mjs), the control center.
+    reporters: [
+      "default",
+      "./vitest-support/workerStartGuard.ts",
+      ["json", { outputFile: ".status/reports/unit.json" }],
+    ],
     testTimeout: 15000,
     projects: [
       {

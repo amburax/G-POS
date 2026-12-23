@@ -56,6 +56,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/test-integration/**/*.test.ts"],
+    // The JSON report feeds `npm run status` (scripts/status-snapshot.mjs), the control center.
+    reporters: ["default", ["json", { outputFile: ".status/reports/integration.json" }]],
     // Real database work is slower than pure logic, and the concurrency cases deliberately
     // block on row locks.
     testTimeout: 30_000,
