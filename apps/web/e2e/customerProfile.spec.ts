@@ -12,11 +12,13 @@ test.describe("F6.2 Customer Profile", () => {
     await signIn(page);
 
     // 1. Create a customer to test with
+    // Unique per run: (tenantId, phone) is unique, so a fixed number collides with the row an earlier run left behind.
+    const phone = `99${Date.now().toString().slice(-8)}`;
     const customer = await db.customer.create({
       data: {
         tenantId: user.tenantId,
         name: "E2E Profile Test",
-        phone: "9998887771",
+        phone,
         email: "e2e@profile.test",
         isActive: true,
       }
@@ -27,7 +29,7 @@ test.describe("F6.2 Customer Profile", () => {
     
     // 3. Verify it loads
     await expect(page.getByRole("heading", { name: "E2E Profile Test" })).toBeVisible();
-    await expect(page.getByText("9998887771")).toBeVisible();
+    await expect(page.getByText(phone)).toBeVisible();
     await expect(page.getByText("e2e@profile.test")).toBeVisible();
 
     // 4. Verify cross-tenant isolation

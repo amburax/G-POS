@@ -39,7 +39,7 @@ test.describe("Inventory Management F5", () => {
     await expect(page).toHaveURL(/.*\/inventory/);
 
     // 4. View movement history
-    await page.click("text=Movements");
+    await page.getByRole("link", { name: "Movements", exact: true }).click();
     await expect(page).toHaveURL(/.*\/inventory\/movements/);
 
     // Verify the receipt movement is in the list

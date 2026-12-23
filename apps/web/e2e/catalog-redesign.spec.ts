@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { signIn } from "./auth";
 
 /**
@@ -17,6 +17,14 @@ import { signIn } from "./auth";
 /** The catalogue's state lives in the URL, so the URL is what the assertions read. */
 function paramsOf(page: Page): URLSearchParams {
   return new URL(page.url()).searchParams;
+}
+
+/**
+ * The detail panel renders the variant count as a label span followed by a value span ("Variants"
+ * then "2"), so the number is read from that sibling rather than parsed out of concatenated text.
+ */
+function variantCountLocator(panel: Locator) {
+  return panel.locator("span", { hasText: /^Variants$/ }).first().locator("xpath=following-sibling::span[1]");
 }
 
 function countFrom(text: string | null): number {
@@ -101,7 +109,7 @@ test.describe("Catalog redesign F4.1", () => {
       "aria-selected",
       "true",
     );
-    await expect(panel).toContainText(/Variants \(\d+\)/);
+    await expect(variantCountLocator(panel)).toHaveText(/^\d+$/);
 
     for (const tab of ["Pricing", "Details", "Images", "Sales"]) {
       await panel.getByRole("tab", { name: tab }).click();
@@ -129,7 +137,11 @@ test.describe("Catalog redesign F4.1", () => {
     await expect(page).toHaveURL(new RegExp(`/products/${selectedId}/edit`));
 
     const renamed = `E2E Renamed ${Date.now()}`;
-    const nameField = page.locator('input[name="name"]');
+    // The editor's labels are not bound to their inputs and the field carries no `name`, so the
+    // input is found through its "Product Name" label.
+    const nameField = page
+      .locator("label", { hasText: "Product Name" })
+      .locator("xpath=following-sibling::input[1]");
     await expect(nameField).toBeVisible();
     await nameField.fill(renamed);
     await page.getByRole("button", { name: "Save Changes" }).click();
@@ -144,9 +156,7 @@ test.describe("Catalog redesign F4.1", () => {
     const reopened = page.getByRole("complementary", { name: /details$/ });
     await expect(reopened).toBeVisible();
 
-    const variantCountBefore = Number(
-      (((await reopened.textContent()) ?? "").match(/Variants \((\d+)\)/) ?? [])[1] ?? "0",
-    );
+    const variantCountBefore = countFrom(await variantCountLocator(reopened).textContent());
 
     await reopened.getByRole("link", { name: /Create variant/ }).click();
     await expect(page).toHaveURL(new RegExp(`/products/${selectedId}/variants/new`));
@@ -162,7 +172,7 @@ test.describe("Catalog redesign F4.1", () => {
     // ── Back to the catalogue, which must show both changes ──────────────────
     await page.goto(`/products?sel=${selectedId}`);
     const afterVariant = page.getByRole("complementary", { name: /details$/ });
-    await expect(afterVariant).toContainText(`Variants (${variantCountBefore + 1})`);
+    await expect(variantCountLocator(afterVariant)).toHaveText(String(variantCountBefore + 1));
     await expect(afterVariant).toContainText(renamed);
 
     // ── Close the panel ──────────────────────────────────────────────────────

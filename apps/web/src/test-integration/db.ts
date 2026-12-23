@@ -8,7 +8,12 @@ import { seedDefaultCapabilities } from "@/server/capability/capabilityService";
  * for a long-lived server process, and tests need to disconnect deterministically at the
  * end of a run.
  */
-export const db = new PrismaClient();
+export const db = new PrismaClient({
+  // Same limits as the app's client (src/server/db.ts). Prisma's 2 s default `maxWait` is too short
+  // for the first concurrent transaction on a cold pool over the Docker-forwarded port, which made
+  // the concurrency tests fail with "Unable to start a transaction in the given time".
+  transactionOptions: { maxWait: 10_000, timeout: 30_000 },
+});
 
 /**
  * Deterministic fixture ids. Fixed strings rather than generated ones so a failure message
