@@ -4,9 +4,9 @@
 # migrations and integration tests run against a real PostgreSQL rather than a mock — it is
 # NOT a deployment artifact and must not become one.
 #
-# Port: defaults to 55432, not 5432. Ports 5432 and 5433 are already in use on this
+# Port: defaults to 5434, not 5432. Ports 5432 and 5433 are already in use on this
 # machine by existing PostgreSQL installations, and this file must never collide with or
-# overwrite one of those. Override with POSTGRES_PORT if 55432 is taken too.
+# overwrite one of those. Override with POSTGRES_PORT if 5434 is taken too.
 #
 # Credentials: read from the repository-root `.env`, which is gitignored. There is
 # deliberately NO default password — `:?` makes compose fail loudly with a readable message

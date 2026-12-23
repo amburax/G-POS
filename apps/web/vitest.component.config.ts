@@ -58,6 +58,9 @@ export default defineConfig({
       DATABASE_URL: "postgresql://test:test@localhost:5432/amburax_test",
     },
     testTimeout: 15000,
+    // Unrestricted parallel jsdom workers make till tests flaky (tillSession.test.tsx findByRole
+    // timeout, KI-2). Two workers passed 16/16 files on dev.
+    maxWorkers: 2,
   },
 });
 
