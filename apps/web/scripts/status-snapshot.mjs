@@ -274,7 +274,9 @@ function controlDocs(status) {
   return docs;
 }
 
-const hash = (doc) => createHash("sha1").update(JSON.stringify(doc)).digest("hex");
+// `updatedAt` is left out: it changes on every run, and a fresh timestamp alone is not a change
+// worth a push.
+const hash = ({ updatedAt: _ignored, ...doc }) => createHash("sha1").update(JSON.stringify(doc)).digest("hex");
 
 /** Writes each document to its own file and a plan of the ones that changed since the last push. */
 function writeControl(status) {
