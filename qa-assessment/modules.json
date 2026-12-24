@@ -20,7 +20,7 @@
         { "id": "POS-08", "t": "Quick cash calculator", "done": true, "ref": "UI-CASH-01", "be": "na", "ui": "done", "test": "passed" },
         { "id": "POS-09", "t": "Mobile sticky cart drawer", "done": true, "ref": "UI-MOB-01", "be": "na", "ui": "done", "test": "passed" },
         { "id": "POS-10", "t": "Accessible toasts replace alert/confirm", "done": true, "ref": "UI-TOAST-01", "be": "na", "ui": "done", "test": "passed" },
-        { "id": "POS-11", "t": "Checkout p95 under 350 ms over a remote database", "done": false, "ref": "PERF-GAP-01", "be": "part", "ui": "done", "test": "failed", "ev": "Measured above 350 ms over a remote DB", "x": "Profile the checkout transaction against a remote Postgres" }
+        { "id": "POS-11", "t": "Checkout p95 under 350 ms over a remote database", "done": false, "ref": "PERF-GAP-01", "be": "part", "ui": "done", "test": "failed", "ev": "Stock writes batched: one statement per basket instead of one per variant plus a cost read (4-variant basket: 11 to 7 in-transaction round-trips). Integration 519/519 on 2026-12-24. The p95 target still needs a benchmark on co-located staging.", "x": "Benchmark checkout on co-located staging once TSK-015 allows a staging server" }
       ],
       "defects": [{ "id": "PERF-GAP-01", "status": "Open", "severity": "high", "feature": "POS-11", "title": "Checkout misses p95 < 350 ms over a remote DB", "repro": "Run the checkout load test against a database on another host." }],
       "blockers": ["BLK-002"]
@@ -38,9 +38,9 @@
         { "id": "DUK-03", "t": "Port sales registers", "done": true, "ref": "529c9f5", "be": "done", "ui": "done", "test": "passed" },
         { "id": "DUK-04", "t": "Component suite green after merge", "done": true, "ref": "component 179/179", "be": "na", "ui": "done", "test": "passed" },
         { "id": "DUK-05", "t": "Integration suite re-run green after merge", "done": true, "ref": "integration 908/908, 54d22f9", "be": "done", "ui": "na", "test": "passed" },
-        { "id": "DUK-06", "t": "Full Playwright run green after merge", "done": false, "ref": "HO-01", "be": "done", "ui": "done", "test": "compiled", "ev": "76 pass / 4 fail before the selector fixes in 54d22f9; not re-run since", "x": "Run the full Playwright suite on dev" }
+        { "id": "DUK-06", "t": "Full Playwright run green after merge", "done": true, "ref": "HO-01", "be": "done", "ui": "done", "test": "passed", "ev": "Full Playwright run on dev 2026-12-24: 80 passed, 0 failed, 3 skipped by design." }
       ],
-      "defects": [{ "id": "HO-01", "status": "Open", "severity": "high", "feature": "DUK-06", "title": "Full Playwright suite not green on dev after Phase D", "repro": "npx playwright test with the dev server on port 3001." }],
+      "defects": [{ "id": "HO-01", "status": "Verified", "severity": "high", "feature": "DUK-06", "title": "Full Playwright suite not green on dev after Phase D", "repro": "npx playwright test with the dev server on port 3001." }],
       "blockers": []
     },
     {
@@ -101,12 +101,12 @@
         { "id": "CAT-01", "t": "GS1 '21' tenant sequential barcodes", "done": true, "ref": "FR-BAR-01", "be": "done", "ui": "done", "test": "passed" },
         { "id": "CAT-02", "t": "Multiple barcodes per variant", "done": true, "ref": "FR-BAR-02", "be": "done", "ui": "done", "test": "passed" },
         { "id": "CAT-03", "t": "5-step Add Product wizard", "done": true, "ref": "garment product flow", "be": "done", "ui": "done", "test": "passed" },
-        { "id": "CAT-04", "t": "Rewrite catalog e2e spec for the 5-step wizard", "done": false, "ref": "e2e/catalog", "be": "done", "ui": "done", "test": "failed", "ev": "Spec still drives the old Add Product form", "x": "Rewrite e2e/catalog for the wizard" },
-        { "id": "CAT-05", "t": "Renamed product found by search (catalog-redesign e2e)", "done": false, "ref": "e2e/catalog-redesign", "be": "done", "ui": "done", "test": "failed", "ev": "Possible app bug, not only the spec", "x": "Reproduce by hand, then fix search or the spec" }
+        { "id": "CAT-04", "t": "Rewrite catalog e2e spec for the 5-step wizard", "done": true, "ref": "e2e/catalog", "be": "done", "ui": "done", "test": "passed", "ev": "e2e/catalog.spec.ts walks the 5-step wizard and adds a variant; passed 2026-12-24." },
+        { "id": "CAT-05", "t": "Renamed product found by search (catalog-redesign e2e)", "done": true, "ref": "e2e/catalog-redesign", "be": "done", "ui": "done", "test": "passed", "ev": "App bug fixed: the editor sent taxable variants for a shop without a GSTIN, and the PUT route answered 200 on the refusal, so renames were silently lost. The route now answers 422; route tests and e2e/catalog-redesign passed 2026-12-24." }
       ],
       "defects": [
-        { "id": "E2E-CAT-01", "status": "Open", "severity": "medium", "feature": "CAT-04", "title": "catalog spec targets the old Add Product form", "repro": "npx playwright test e2e/catalog" },
-        { "id": "E2E-CAT-02", "status": "Open", "severity": "medium", "feature": "CAT-05", "title": "Renamed product not found by search; possible app bug", "repro": "Rename a product, then search for the new name." }
+        { "id": "E2E-CAT-01", "status": "Verified", "severity": "medium", "feature": "CAT-04", "title": "catalog spec targets the old Add Product form", "repro": "npx playwright test e2e/catalog" },
+        { "id": "E2E-CAT-02", "status": "Verified", "severity": "medium", "feature": "CAT-05", "title": "Renamed product not found by search; possible app bug", "repro": "Rename a product, then search for the new name." }
       ],
       "blockers": []
     },
@@ -124,9 +124,9 @@
         { "id": "INV-04", "t": "FIFO price queue on restock", "done": true, "ref": "FR-INV-03", "be": "done", "ui": "done", "test": "passed" },
         { "id": "INV-05", "t": "Multi-store transfers with IN_TRANSIT", "done": true, "ref": "FR-INV-04", "be": "done", "ui": "done", "test": "passed" },
         { "id": "INV-06", "t": "CAP-01 set-based batch stock deduction", "done": true, "ref": "BLK-001 / TSK-013A", "be": "done", "ui": "na", "test": "passed" },
-        { "id": "INV-07", "t": "Movements link navigates after a receipt (inventory e2e)", "done": false, "ref": "e2e/inventory", "be": "done", "ui": "done", "test": "failed", "ev": "Possible app bug", "x": "Reproduce by hand after a stock receipt" }
+        { "id": "INV-07", "t": "Movements link navigates after a receipt (inventory e2e)", "done": true, "ref": "e2e/inventory", "be": "done", "ui": "done", "test": "passed", "ev": "Not an app bug: the spec clicked Movements before the receipt's own redirect landed. Spec fixed; e2e/inventory passed 2026-12-24." }
       ],
-      "defects": [{ "id": "E2E-INV-01", "status": "Open", "severity": "medium", "feature": "INV-07", "title": "Movements link does not navigate after a receipt; possible app bug", "repro": "Record a stock receipt, then click View movements." }],
+      "defects": [{ "id": "E2E-INV-01", "status": "Verified", "severity": "medium", "feature": "INV-07", "title": "Movements link does not navigate after a receipt; possible app bug", "repro": "Record a stock receipt, then click View movements." }],
       "blockers": []
     },
     {
@@ -159,9 +159,9 @@
         { "id": "KHT-04", "t": "Credit modes BLOCKED/LIMITED/UNLIMITED under row lock", "done": true, "ref": "FR-KHT-04", "be": "done", "ui": "done", "test": "passed" },
         { "id": "KHT-05", "t": "Void reverses Khata receivable", "done": true, "ref": "GAP-03 / FIN-GHOST-01", "be": "done", "ui": "na", "test": "passed" },
         { "id": "KHT-06", "t": "Debt hidden from general search", "done": true, "ref": "SEC-PRIV-01", "be": "done", "ui": "done", "test": "passed" },
-        { "id": "KHT-07", "t": "Customer due computed from the ledger", "done": false, "ref": "FIN-KHATA-DRIFT-01", "be": "part", "ui": "done", "test": "none", "p": "Due is sales minus payments, not the ledger, so it can drift", "x": "Read the due from the Khata ledger and add a drift test" }
+        { "id": "KHT-07", "t": "Customer due computed from the ledger", "done": true, "ref": "FIN-KHATA-DRIFT-01", "be": "done", "ui": "done", "test": "passed", "ev": "Integration: customerUdhar.test.ts, 'customer due follows the receivable ledger' (3 tests). The till's due now follows the same rule as the khata book." }
       ],
-      "defects": [{ "id": "FIN-KHATA-DRIFT-01", "status": "Open", "severity": "high", "feature": "KHT-07", "title": "Due computed from sales minus payments, not the ledger", "repro": "Post a manual ledger adjustment, then compare the customer due." }],
+      "defects": [{ "id": "FIN-KHATA-DRIFT-01", "status": "Verified", "severity": "high", "feature": "KHT-07", "title": "Due computed from sales minus payments, not the ledger", "repro": "Post a manual ledger adjustment, then compare the customer due." }, { "id": "FIN-KHATA-RET-01", "status": "Open", "severity": "medium", "feature": "KHT-07", "title": "A partial return on a credit sale posts no ledger credit, so the due stays at the full amount", "repro": "Sell on credit, return one line, then compare the customer due with the bill. Needs your rule for how a return reduces udhar." }],
       "blockers": []
     },
     {
@@ -227,9 +227,9 @@
         { "id": "SEC-04", "t": "No hardcoded fallback secrets", "done": true, "ref": "SEC-ENV-01", "be": "done", "ui": "na", "test": "passed" },
         { "id": "SEC-05", "t": "Permissions-Policy header", "done": true, "ref": "SEC-HEAD-01", "be": "done", "ui": "na", "test": "passed" },
         { "id": "SEC-06", "t": "Audit writes inside the transaction", "done": true, "ref": "RISK-AUD-01", "be": "done", "ui": "na", "test": "passed" },
-        { "id": "SEC-07", "t": "Restore drill and DB-role protection of audit tables", "done": false, "ref": "BLK-DR-01", "be": "none", "ui": "na", "test": "none", "p": "No restore has ever been rehearsed" }
+        { "id": "SEC-07", "t": "Restore drill and DB-role protection of audit tables", "done": true, "ref": "BLK-DR-01", "be": "done", "ui": "na", "test": "passed", "ev": "Restore drill 2026-12-24 passed: 89 tables, 326,658 rows, 0 mismatches, 88 s (docs/release/RESTORE_DRILL_RUNBOOK.md). appRole.test.ts 7/7: audit log and khata ledgers are append-only for the app role." }
       ],
-      "defects": [{ "id": "BLK-DR-01", "status": "Open", "severity": "high", "feature": "SEC-07", "title": "No restore drill; audit tables not protected at DB-role level", "repro": "No runbook or drill record exists." }],
+      "defects": [{ "id": "BLK-DR-01", "status": "Verified", "severity": "high", "feature": "SEC-07", "title": "No restore drill; audit tables not protected at DB-role level", "repro": "No runbook or drill record exists." }],
       "blockers": []
     },
     {
@@ -241,8 +241,8 @@
       "source": ["FRM FR-OFF-01..02", "AMB-POS-002", "GAP-02", "BLK-UI-01"],
       "tasks": [
         { "id": "OFF-01", "t": "Offline catalog cache and indicator", "done": true, "ref": "offline-catalog route, OfflineIndicatorPill", "be": "done", "ui": "done", "test": "passed" },
-        { "id": "OFF-02", "t": "Checkout queues bills to IndexedDB when offline", "done": false, "ref": "FR-OFF-01 / BLK-UI-01", "be": "none", "ui": "none", "test": "none", "b": "Your decision D-01" },
-        { "id": "OFF-03", "t": "Replay queued bills on reconnect with idempotencyKey", "done": false, "ref": "FR-OFF-02", "be": "none", "ui": "none", "test": "none", "b": "Your decision D-01" }
+        { "id": "OFF-02", "t": "Checkout queues bills to IndexedDB when offline", "done": false, "ref": "FR-OFF-01 / BLK-UI-01", "be": "none", "ui": "none", "test": "none" },
+        { "id": "OFF-03", "t": "Replay queued bills on reconnect with idempotencyKey", "done": false, "ref": "FR-OFF-02", "be": "none", "ui": "none", "test": "none" }
       ],
       "defects": [{ "id": "BLK-UI-01", "status": "Open", "severity": "high", "feature": "OFF-02", "title": "Offline checkout is not actually queued", "repro": "Disconnect the network at the counter and finish a bill." }],
       "blockers": ["Owner approval"]
@@ -349,15 +349,15 @@
         { "id": "PLT-03", "t": "Component suite green", "done": true, "ref": "179/179", "be": "na", "ui": "na", "test": "passed" },
         { "id": "PLT-04", "t": "Integration suite green", "done": true, "ref": "908/908", "be": "na", "ui": "na", "test": "passed" },
         { "id": "PLT-05", "t": "Production build passes", "done": true, "ref": "npm run build", "be": "na", "ui": "na", "test": "passed" },
-        { "id": "PLT-06", "t": "Full Playwright suite green", "done": false, "ref": "76 pass / 4 fail before fixes", "be": "na", "ui": "done", "test": "compiled", "x": "Run the full Playwright suite on dev" },
-        { "id": "PLT-07", "t": "Full typecheck finishes on Windows", "done": false, "ref": "HO-02", "be": "na", "ui": "done", "test": "failed", "ev": "tsc --noEmit times out" },
-        { "id": "PLT-08", "t": "Prisma singleton and short checkout connections in production", "done": false, "ref": "RISK-PERF-03", "be": "none", "ui": "na", "test": "none" },
+        { "id": "PLT-06", "t": "Full Playwright suite green", "done": true, "ref": "e2e full run 2026-12-24", "be": "na", "ui": "done", "test": "passed", "ev": "Full Playwright suite 2026-12-24: 80 passed, 0 failed, 3 skipped by design (they need a separate real-shop account), 11.4 min." },
+        { "id": "PLT-07", "t": "Full typecheck finishes on Windows", "done": true, "ref": "HO-02", "be": "na", "ui": "done", "test": "passed", "ev": "npm run typecheck: 0 errors across 1,791 files; 102 s cold, 22 s warm (2026-12-24). The old timeout was the 2-minute tool limit." },
+        { "id": "PLT-08", "t": "Prisma singleton and short checkout connections in production", "done": true, "ref": "RISK-PERF-03", "be": "done", "ui": "na", "test": "passed", "ev": "Unit: prismaSingleton.test.ts fails without the fix and passes with it. Checkout stock writes are now one statement per basket (PERF-GAP-01). Pool size is a deploy setting in DATABASE_URL." },
         { "id": "PLT-09", "t": "Owner release sign-off", "done": false, "ref": "BLK-PROD-01 / TSK-015", "be": "na", "ui": "na", "test": "na", "b": "Your approval, after P4 and P5 close" }
       ],
       "defects": [
-        { "id": "RISK-PERF-03", "status": "Open", "severity": "high", "feature": "PLT-08", "title": "Prisma singleton not set in production", "repro": "Read src/lib/prisma.ts under NODE_ENV=production." },
-        { "id": "HO-02", "status": "Open", "severity": "low", "feature": "PLT-07", "title": "Full typecheck times out on Windows", "repro": "npx tsc --noEmit in apps/web." },
-        { "id": "HO-03", "status": "Open", "severity": "low", "feature": "PLT-06", "title": "routes.spec cold-compile timeout and /home has no page", "repro": "npx playwright test e2e/routes.spec.ts on a cold server." }
+        { "id": "RISK-PERF-03", "status": "Verified", "severity": "high", "feature": "PLT-08", "title": "Prisma singleton not set in production", "repro": "Read src/lib/prisma.ts under NODE_ENV=production." },
+        { "id": "HO-02", "status": "Verified", "severity": "low", "feature": "PLT-07", "title": "Full typecheck times out on Windows", "repro": "npx tsc --noEmit in apps/web." },
+        { "id": "HO-03", "status": "Verified", "severity": "low", "feature": "PLT-06", "title": "routes.spec cold-compile timeout and /home has no page", "repro": "npx playwright test e2e/routes.spec.ts on a cold server." }
       ],
       "blockers": ["BLK-PROD-01", "BLK-GST-01", "BLK-002"]
     },
@@ -370,8 +370,8 @@
       "source": ["Code survey 2026-12-24: src/server/promotions, src/server/loyalty, src/server/notifications, src/server/catalog, src/server/pos/upiPaymentLink.ts", "sales/[id]/WhatsAppReceiptButton.tsx"],
       "tasks": [
         { "id": "MKG-01", "t": "WhatsApp receipt share link", "done": false, "ref": "WhatsAppReceiptButton.tsx", "be": "na", "ui": "done", "test": "none", "j": "reach", "ev": "Opens wa.me with the bill text; cashier taps send" },
-        { "id": "MKG-02", "t": "WhatsApp broadcast to a customer segment", "done": false, "ref": "whatsappBroadcast.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "j": "reach", "ev": "Unit test inProgressModules", "p": "Builds the Meta message only; nothing is sent", "b": "Your decision D-05" },
-        { "id": "MKG-03", "t": "Khata payment reminder messages", "done": false, "ref": "whatsappBroadcast.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "j": "reach", "p": "Message text only; no schedule or sending", "b": "Your decision D-05" },
+        { "id": "MKG-02", "t": "WhatsApp broadcast to a customer segment", "done": false, "ref": "whatsappBroadcast.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "j": "reach", "ev": "Unit test inProgressModules", "p": "Builds the Meta message only; nothing is sent" },
+        { "id": "MKG-03", "t": "Khata payment reminder messages", "done": false, "ref": "whatsappBroadcast.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "j": "reach", "p": "Message text only; no schedule or sending" },
         { "id": "MKG-04", "t": "Festival campaign planner", "done": false, "ref": "festivalPlanner.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "j": "reach", "ev": "Unit test phase6SmartRetail" },
         { "id": "MKG-05", "t": "UPI payment link for dues", "done": false, "ref": "upiPaymentLink.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "j": "reach", "ev": "Unit test phase6SmartRetail" },
         { "id": "MKG-06", "t": "Gift cards: issue, redeem, reload", "done": false, "ref": "giftCards.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "j": "reward", "ev": "Unit test remainingModules", "p": "No database tables yet" },
@@ -385,7 +385,7 @@
         { "id": "MKG-14", "t": "Campaign results: sales traced to each campaign", "done": false, "ref": "proposed", "be": "none", "ui": "none", "test": "none", "prop": true, "j": "measure" }
       ],
       "defects": [],
-      "blockers": ["Owner decision D-05", "Owner decision D-06"]
+      "blockers": []
     },
     {
       "id": "marketplace",
@@ -399,8 +399,8 @@
         { "id": "MKT-02", "t": "Map Flipkart listings to product variants", "done": false, "ref": "mapVariantToFlipkart", "be": "done", "ui": "done", "test": "none", "ch": "flipkart", "step": "list" },
         { "id": "MKT-03", "t": "Push stock to Flipkart", "done": false, "ref": "syncFlipkartInventory", "be": "done", "ui": "done", "test": "none", "ch": "flipkart", "step": "stock" },
         { "id": "MKT-04", "t": "Pull Flipkart orders and receive the webhook", "done": false, "ref": "pullFlipkartOrders, webhook route", "be": "done", "ui": "done", "test": "none", "ch": "flipkart", "step": "orders", "p": "The webhook subtracts stock directly (INV-RACE-01)" },
-        { "id": "MKT-05", "t": "Webhook stock change goes through the stock ledger", "done": false, "ref": "INV-RACE-01", "be": "none", "ui": "na", "test": "none", "ch": "flipkart", "step": "stock", "b": "Your decision D-03" },
-        { "id": "MKT-06", "t": "Flipkart orders become sales", "done": false, "ref": "KI-3", "be": "none", "ui": "none", "test": "none", "ch": "flipkart", "step": "sale", "b": "Your decision D-02" },
+        { "id": "MKT-05", "t": "Webhook stock change goes through the stock ledger", "done": false, "ref": "INV-RACE-01", "be": "none", "ui": "na", "test": "none", "ch": "flipkart", "step": "stock" },
+        { "id": "MKT-06", "t": "Flipkart orders become sales", "done": false, "ref": "KI-3", "be": "none", "ui": "none", "test": "none", "ch": "flipkart", "step": "sale" },
         { "id": "MKT-07", "t": "One stock figure pushed to every channel after a counter sale", "done": false, "ref": "multiEcommerce.ts broadcastUnifiedStockUpdate", "be": "part", "ui": "none", "test": "passed", "lib": true, "ch": "all", "step": "stock", "ev": "Unit test inProgressModules" },
         { "id": "MKT-08", "t": "Channel price rules", "done": false, "ref": "pricing/dynamicPricing.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "ch": "all", "step": "list", "ev": "Unit test demandAndPricing" },
         { "id": "MKT-09", "t": "Amazon, Meesho and Shopify order and stock formats", "done": false, "ref": "multiEcommerce.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "ch": "more", "step": "orders", "p": "Payload shapes only; no API calls", "b": "Your decision D-04" },
@@ -411,7 +411,7 @@
         { "id": "INV-RACE-01", "status": "Open", "severity": "high", "feature": "MKT-04", "title": "Flipkart webhook subtracts stock directly", "repro": "Send a webhook order; no stock movement row is written." },
         { "id": "KI-3", "status": "Open", "severity": "high", "feature": "MKT-06", "title": "Flipkart orders never become Sales", "repro": "Pull an order; it does not appear in sales or reports." }
       ],
-      "blockers": ["Owner decision D-02", "Owner decision D-03"]
+      "blockers": []
     },
     {
       "id": "ai",

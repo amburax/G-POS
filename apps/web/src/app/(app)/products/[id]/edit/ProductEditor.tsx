@@ -84,6 +84,8 @@ interface ProductEditorProps {
   categories?: string[];
   brands?: string[];
   slabLabel?: string;
+  /** False for a business without a GSTIN: its products can only be non-GST (as in the wizard). */
+  gstRegistered?: boolean;
 }
 
 export function ProductEditor({
@@ -95,6 +97,7 @@ export function ProductEditor({
   categories = [],
   brands = [],
   slabLabel = "Garment slab (5% ≤₹2500, 18% >₹2500)",
+  gstRegistered = true,
 }: ProductEditorProps) {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -147,7 +150,9 @@ export function ProductEditor({
 
   // Tax
   const firstVar = initialData.variants[0];
-  const [gstApplicable, setGstApplicable] = useState(firstVar?.taxTreatment !== "NON_GST");
+  // E2E-CAT-02: without a GSTIN the server refuses taxable variants, so the box starts (and stays)
+  // off rather than sending a save that is bound to be refused.
+  const [gstApplicable, setGstApplicable] = useState(gstRegistered && firstVar?.taxTreatment !== "NON_GST");
   const [hsnCode, setHsnCode] = useState(initialData.hsnCode || "61091000");
   const [taxRateMode, setTaxRateMode] = useState<"FIXED" | "APPAREL_SLAB">(
     (firstVar?.taxRateMode as "FIXED" | "APPAREL_SLAB") || "APPAREL_SLAB"
@@ -494,6 +499,7 @@ export function ProductEditor({
             type="checkbox"
             id="gstApplicableEdit"
             checked={gstApplicable}
+            disabled={!gstRegistered}
             onChange={(e) => setGstApplicable(e.target.checked)}
             className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary/20"
           />

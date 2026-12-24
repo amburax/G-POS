@@ -1,3 +1,5 @@
 ﻿*.sql
 *.dump
 !**/prisma/migrations/**/*.sql
+# Database role scripts are source code too (BLK-DR-01).
+!prisma/roles/*.sql

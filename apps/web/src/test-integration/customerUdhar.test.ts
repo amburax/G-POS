@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach, afterAll } from "vitest";
 import { db, resetDatabase, seedTwoTenants, seedCommerce, IDS, COMMERCE_IDS } from "./db";
-import { createCustomer, searchCustomers, getCustomerDue } from "@/server/sales/customers";
+import { createCustomer, searchCustomers, getCustomerDue, getCustomersDueBatch } from "@/server/sales/customers";
 import { createSale } from "@/server/sales/saleService";
 import { getKhataBook } from "@/server/khata/khataBook";
 import { ErpKhataService, KhataPaymentsUnavailableError } from "@/server/khata/khataService";
@@ -448,5 +448,83 @@ describe("sync", () => {
     ).toBe(true);
     expect(udhar!["customer"]).toBe("CUST-A");
     expect(udhar!["payments"]).toEqual([{ mode_of_payment: "Cash", amount: 250 }]);
+  });
+});
+
+/**
+ * FIN-KHATA-DRIFT-01: the due shown at the till and on the customer's khata summary follows the
+ * receivable ledger, by the same rule as the khata book, instead of `sales - khata_payments`.
+ */
+describe("customer due follows the receivable ledger", () => {
+  beforeEach(seedCompanies);
+
+  const A = COMMERCE_IDS.customerA;
+
+  async function ledgerEntry(data: {
+    accountId: string;
+    saleId: string;
+    entryType: "DEBIT_CREDIT_SALE" | "CREDIT_REVERSAL";
+    amountMinor: number;
+    reversalOfId?: string;
+  }) {
+    return db.khataReceivableEntry.create({
+      data: {
+        tenantId: T,
+        companyId: COMPANY_1,
+        customerId: A,
+        creditAccountId: data.accountId,
+        currency: "INR",
+        entryType: data.entryType,
+        amountMinor: data.amountMinor,
+        saleId: data.saleId,
+        actorUserId: IDS.ownerA,
+        idempotencyKey: key("rec"),
+        ...(data.reversalOfId
+          ? {
+              reversalOfId: data.reversalOfId,
+              reversalOfTenantId: T,
+              reversalOfCompanyId: COMPANY_1,
+              reversalOfCustomerId: A,
+              reversalOfAccountId: data.accountId,
+              reversalOfCurrency: "INR",
+            }
+          : {}),
+      },
+    });
+  }
+
+  it("a manual ledger reversal clears the due, and the till agrees with the khata book", async () => {
+    const account = await db.customerCreditAccount.create({
+      data: { tenantId: T, companyId: COMPANY_1, customerId: A, currency: "INR" },
+    });
+    const sale = await pendingSale({ companyId: COMPANY_1, currency: "INR", onAccountMinor: 100_000 });
+    const debit = await ledgerEntry({ accountId: account.id, saleId: sale.id, entryType: "DEBIT_CREDIT_SALE", amountMinor: 100_000 });
+    expect(await getCustomerDue({ tenantId: T, customerId: A })).toBe(100_000);
+
+    await ledgerEntry({
+      accountId: account.id,
+      saleId: sale.id,
+      entryType: "CREDIT_REVERSAL",
+      amountMinor: 100_000,
+      reversalOfId: debit.id,
+    });
+
+    // Before the fix this still read 100_000: the sale's totalMinor - paidMinor never changed.
+    expect(await getCustomerDue({ tenantId: T, customerId: A })).toBe(0);
+    expect((await getCustomersDueBatch({ tenantId: T, customerIds: [A] })).get(A)).toBe(0);
+    expect((await getKhataBook(scope1)).totalDueMinor).toBe(0);
+  });
+
+  it("a sale not on the ledger still owes its credit less unallocated payments", async () => {
+    await pendingSale({ companyId: COMPANY_1, currency: "INR", onAccountMinor: 80_000 });
+    await scopedPayment({ companyId: COMPANY_1, currency: "INR", amountMinor: 30_000 });
+    expect(await getCustomerDue({ tenantId: T, customerId: A })).toBe(50_000);
+    expect((await getCustomersDueBatch({ tenantId: T, customerIds: [A, COMMERCE_IDS.customerB] })).get(A)).toBe(50_000);
+    expect((await getKhataBook(scope1)).totalDueMinor).toBe(50_000);
+  });
+
+  it("a customer with nothing owed reads zero in a batch", async () => {
+    const dues = await getCustomersDueBatch({ tenantId: T, customerIds: [A] });
+    expect(dues.get(A)).toBe(0);
   });
 });

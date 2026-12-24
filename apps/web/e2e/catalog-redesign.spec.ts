@@ -167,6 +167,8 @@ test.describe("Catalog redesign F4.1", () => {
     await page.getByRole("button", { name: "Save Variant" }).click();
 
     await expect(page).not.toHaveURL(/\/variants\/new$/, { timeout: 15_000 });
+    // The product page keeps its variant table behind the "Variants Matrix" tab.
+    await page.getByRole("button", { name: /Variants Matrix/ }).click();
     await expect(page.getByText(sku).first()).toBeVisible();
 
     // ── Back to the catalogue, which must show both changes ──────────────────

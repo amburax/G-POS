@@ -103,6 +103,15 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ id: string 
     if (result.status === "conflict") {
       return apiError({ code: "conflict", message: "Conflict.", status: 409, correlationId });
     }
+    // E2E-CAT-02: this refusal used to fall through to the 200 below, so the editor showed
+    // "saved" while nothing was written. Same answer as the create route.
+    if (result.status === "invalid_tax_classification") {
+      return apiError({ code: "validation_error", message: "Check the tax treatment, rate, and statutory reference.", status: 422, correlationId });
+    }
+    // Only "ok" is a success. Any status added later is a refusal until it is handled above.
+    if (result.status !== "ok") {
+      return apiError({ code: "conflict", message: "The product was not saved.", status: 409, correlationId });
+    }
 
     return NextResponse.json({ status: "ok", correlationId }, { status: 200 });
   } catch (err) {

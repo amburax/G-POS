@@ -25,6 +25,7 @@ function createPrismaClient(): PrismaClient {
 
 export const db = globalThis.__prisma ?? createPrismaClient();
 
-if (process.env.NODE_ENV !== "production") {
-  globalThis.__prisma = db;
-}
+// Cached in every environment (RISK-PERF-03). In development this survives hot reloads; in
+// production it keeps a second evaluation of this module (another route bundle, a re-import)
+// from opening a second connection pool against the same database.
+globalThis.__prisma = db;

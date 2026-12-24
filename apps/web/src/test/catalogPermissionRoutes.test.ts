@@ -121,3 +121,31 @@ describe("Server-side catalogue permissions for read-only staff (no catalogue ed
     expect(mockUploadImage).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * E2E-CAT-02: a refused product save must never answer 200. The editor treats 200 as "saved",
+ * so a refusal that fell through to it lost the owner's change without a word.
+ */
+describe("product edit reports every refusal", () => {
+  it("a refused tax classification answers 422, not 200", async () => {
+    mockUpdateProduct.mockResolvedValue({ status: "invalid_tax_classification" });
+    const req = jsonRequest("http://localhost/api/v1/catalog/products/prod-1", "PUT", { name: "Renamed" });
+    const res = await updateProductRoute(req, { params: Promise.resolve({ id: "prod-1" }) });
+    expect(res.status).toBe(422);
+    expect((await res.json()).error?.code).toBe("validation_error");
+  });
+
+  it("an unknown refusal is still a refusal", async () => {
+    mockUpdateProduct.mockResolvedValue({ status: "some_new_refusal" });
+    const req = jsonRequest("http://localhost/api/v1/catalog/products/prod-1", "PUT", { name: "Renamed" });
+    const res = await updateProductRoute(req, { params: Promise.resolve({ id: "prod-1" }) });
+    expect(res.status).toBe(409);
+  });
+
+  it("only ok answers 200", async () => {
+    mockUpdateProduct.mockResolvedValue({ status: "ok" });
+    const req = jsonRequest("http://localhost/api/v1/catalog/products/prod-1", "PUT", { name: "Renamed" });
+    const res = await updateProductRoute(req, { params: Promise.resolve({ id: "prod-1" }) });
+    expect(res.status).toBe(200);
+  });
+});

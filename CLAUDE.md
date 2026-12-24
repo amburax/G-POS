@@ -19,8 +19,8 @@ Multi-tenant Indian retail / garment / B2B-Khata POS. Next.js 16 (`apps/web`), R
 - Unit/DOM: `npm run test`
 - Component: `npm run test:component` (capped at 2 workers)
 - Integration: `npm run test:integration`
-- E2E: `npx playwright test` (needs running server)
-- Scoped typecheck preferred; full `tsc --noEmit` is very slow on Windows. Use `npm run build` for full-app type safety.
+- E2E: `E2E_BASE_URL=http://127.0.0.1:3001 E2E_PASSWORD='Passw0rd!123' npx playwright test` (needs the running dev server; `localhost` can miss a server bound to 127.0.0.1). About 25-40 min; run it in the background and nothing heavy alongside, or logins slow past the test timeouts.
+- Full typecheck: `npm run typecheck` (0 errors, 1,791 files). About 100 s cold and 20 s warm (incremental), measured 2026-12-24. Give it a 5-minute timeout or run it in the background.
 
 ## Control center: "G-POS control" artifact `2cffe4d0-8cad-4f07-80be-cfdc3d46f640`
 - The Owner manages the project from this page: Map, Growth (marketing journey and marketplace channels), Work (outbox and jobs), Talk, Decisions, Quality, Scope. Its protocol is the project skill `gpos-control`. Use it for every message from the page and for every sync.
@@ -37,5 +37,5 @@ Multi-tenant Indian retail / garment / B2B-Khata POS. Next.js 16 (`apps/web`), R
 - Some docs still cite the pre-move path `D:/amburax-projects/AMBURAX-PULSE/G-POS` and branch `feature/garment-product-flow`; the current path/branch are above.
 
 ## Known open items
-Production-blocked on BLK-GST-01, BLK-002, BLK-PROD-01. Pre-release backlog: PERF-GAP-01, BLK-UI-01 (offline checkout queue), INV-RACE-01, KI-3, FIN-KHATA-DRIFT-01, RISK-PERF-03, BLK-DR-01.
-Integration suite and full Playwright run have not been re-run on `dev` since the Phase D commits.
+Production-blocked on BLK-GST-01, BLK-002, BLK-PROD-01. Pre-release backlog: BLK-UI-01 (offline checkout queue, D-01 answered), INV-RACE-01 (D-03 answered), KI-3 (D-02 answered: a sale at dispatch), FIN-KHATA-RET-01 (needs the Owner's return rule), PERF-GAP-01 (round-trips cut; p95 needs a co-located staging benchmark), staging restore drill for BLK-DR-01 (local drill passed, see `docs/release/RESTORE_DRILL_RUNBOOK.md`).
+Last full runs on `dev`, 2026-12-24: unit 1,477, component 179, integration 918, Playwright 80 passed / 3 skipped by design, typecheck 0 errors, production build passes.

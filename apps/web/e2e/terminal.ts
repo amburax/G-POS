@@ -94,12 +94,12 @@ export async function openShift(page: Page, terminal: Terminal): Promise<void> {
   // If the shift is already active and the terminal is automatically resumed,
   // the picker may already be settled or bypassed.
   if (alreadyOpen) {
-    // If shift is already open, verify or wait for shiftOpen banner
-    const isAlreadyVisible = await shiftOpen.isVisible();
-    if (!isAlreadyVisible) {
-      if (await picker.isVisible()) {
-        await picker.click();
-      }
+    // Wait for whichever comes first: the resumed-shift banner, or the terminal picker once the
+    // terminal list has loaded. Probing both with isVisible() right after navigation found
+    // neither, skipped the click and then waited for a banner that could never appear.
+    await expect(shiftOpen.or(picker).first()).toBeVisible({ timeout: 15_000 });
+    if (!(await shiftOpen.isVisible())) {
+      await picker.click();
     }
     await expect(shiftOpen).toBeVisible({ timeout: 15_000 });
     return;

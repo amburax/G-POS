@@ -85,6 +85,9 @@ export default async function EditProductPage(props: { params: Promise<{ id: str
   const categories = categoryRows.map((r) => r.category).filter((c): c is string => Boolean(c));
   const brands = brandRows.map((r) => r.brand).filter((b): b is string => Boolean(b));
   const slabLabel = `Garment slab (${slab.lowRateBp / 100}% ≤₹${slab.thresholdMinor / 100}, ${slab.highRateBp / 100}% >₹${slab.thresholdMinor / 100})`;
+  // Same rule as the Add Product wizard: a business without a GSTIN saves products as non-GST.
+  const tenant = await db.tenant.findUnique({ where: { id: tenantId }, select: { taxId: true } });
+  const gstRegistered = Boolean(tenant?.taxId?.trim());
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -97,6 +100,7 @@ export default async function EditProductPage(props: { params: Promise<{ id: str
         categories={categories}
         brands={brands}
         slabLabel={slabLabel}
+        gstRegistered={gstRegistered}
       />
     </div>
   );

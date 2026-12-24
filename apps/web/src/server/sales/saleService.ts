@@ -668,18 +668,53 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
         onAccountMinor,
       });
 
+      // CAP-01: Set-based deterministic inventory decrement, reservation ceiling enforcement,
+      // and FIFO price-change consumption. Reduces round-trips from O(N) to O(1) batch statements.
+      // 1. Group total quantity demanded by unique variantId, sorted strictly variantId ASC (DAG Lock Level 3).
+      const sortedUniqueVariants = Array.from(new Set(totals.lines.map((l) => l.variantId))).sort();
+      const totalDemandByVariant = new Map<string, number>();
+      for (const line of totals.lines) {
+        totalDemandByVariant.set(line.variantId, (totalDemandByVariant.get(line.variantId) ?? 0) + line.quantity);
+      }
+
+      // 2. Canonical Zero-Gap Atomic Upsert & Lock on stock_levels, in the same variantId ASC order.
+      // PERF-GAP-01: one statement for the whole basket instead of one per variant. UNNEST WITH
+      // ORDINALITY keeps the rows, and so the row locks, in exactly the order of the sorted array
+      // above, which is the order every other stock writer locks in. RETURNING also brings back
+      // each variant's weighted-average cost, which used to be a separate read: a sale does not
+      // change avgCostMinor, so the value is the one the line would have read before.
+      const demandList = sortedUniqueVariants.map((variantId) => totalDemandByVariant.get(variantId)!);
+      const upserted = await tx.$queryRaw<{ variantId: string; quantity: number; avgCostMinor: number | null }[]>`
+        INSERT INTO "stock_levels" ("id", "tenantId", "storeId", "variantId", "quantity", "updatedAt")
+        SELECT gen_random_uuid()::text, ${input.tenantId}, ${store.id}, d."variantId", -d."demand", CURRENT_TIMESTAMP
+          FROM UNNEST(${sortedUniqueVariants}::text[], ${demandList}::int[]) WITH ORDINALITY AS d("variantId", "demand", "ord")
+         ORDER BY d."ord"
+        ON CONFLICT ("storeId", "variantId") DO UPDATE
+          SET "quantity"  = "stock_levels"."quantity" + EXCLUDED."quantity",
+              "updatedAt" = CURRENT_TIMESTAMP
+        RETURNING "variantId", "quantity", "avgCostMinor"
+      `;
+
+      const stockBeforeMap = new Map<string, number>();
+      const stockAfterMap = new Map<string, number>();
+      const costByVariant = new Map<string, number | null>();
+      for (const row of upserted) {
+        const demand = totalDemandByVariant.get(row.variantId);
+        if (demand === undefined) throw new Error("stock ledger: balance update returned an unknown variant");
+        stockAfterMap.set(row.variantId, row.quantity);
+        stockBeforeMap.set(row.variantId, row.quantity + demand);
+        costByVariant.set(row.variantId, row.avgCostMinor);
+      }
+      if (stockAfterMap.size !== sortedUniqueVariants.length) {
+        throw new Error("stock ledger: balance update returned no row");
+      }
+
       // Lines are written as their own statement rather than nested under the sale. P1-8H made
       // `sale_items.tenantId` part of a composite foreign key, and Prisma treats a column owned
       // by a relation as not settable in a nested create — the same trade the order lines make.
       // Same transaction, so a sale still cannot exist without its lines.
-      // The cost of each line is the store's weighted average at the moment of sale, read inside
-      // this transaction. A variant with no recorded cost stays null and is left out of profit.
-      const costLevels = await tx.stockLevel.findMany({
-        where: { storeId: store.id, variantId: { in: totals.lines.map((l) => l.variantId) } },
-        select: { variantId: true, avgCostMinor: true },
-      });
-      const costByVariant = new Map(costLevels.map((c) => [c.variantId, c.avgCostMinor]));
-
+      // The cost of each line is the store's weighted average at the moment of sale, returned by
+      // the upsert above. A variant with no recorded cost stays null and is left out of profit.
       await tx.saleItem.createMany({
         data: totals.lines.map((line) => {
           const variant = byId.get(line.variantId)!;
@@ -701,45 +736,6 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
           };
         }),
       });
-
-      // CAP-01: Set-based deterministic inventory decrement, reservation ceiling enforcement,
-      // and FIFO price-change consumption. Reduces round-trips from O(N) to O(1) batch statements.
-      // 1. Group total quantity demanded by unique variantId, sorted strictly variantId ASC (DAG Lock Level 3).
-      const sortedUniqueVariants = Array.from(new Set(totals.lines.map((l) => l.variantId))).sort();
-      const totalDemandByVariant = new Map<string, number>();
-      for (const line of totals.lines) {
-        totalDemandByVariant.set(line.variantId, (totalDemandByVariant.get(line.variantId) ?? 0) + line.quantity);
-      }
-
-      // 2. Canonical Zero-Gap Atomic Upsert & Lock on stock_levels ordered by variantId ASC.
-      // Acquires row locks exclusively in deterministic order, handling missing rows without deadlocks.
-      const stockBeforeMap = new Map<string, number>();
-      const stockAfterMap = new Map<string, number>();
-
-      for (const variantId of sortedUniqueVariants) {
-        const demand = totalDemandByVariant.get(variantId)!;
-        const rows = await tx.$queryRaw<{ quantity: number }[]>`
-          INSERT INTO "stock_levels" ("id", "tenantId", "storeId", "variantId", "quantity", "updatedAt")
-          VALUES (
-            gen_random_uuid()::text,
-            ${input.tenantId},
-            ${store.id},
-            ${variantId},
-            ${-demand},
-            CURRENT_TIMESTAMP
-          )
-          ON CONFLICT ("storeId", "variantId") DO UPDATE
-            SET "quantity"  = "stock_levels"."quantity" - ${demand},
-                "updatedAt" = CURRENT_TIMESTAMP
-          RETURNING "quantity"
-        `;
-        const balanceAfter = rows[0]?.quantity;
-        if (balanceAfter === undefined) {
-          throw new Error("stock ledger: balance update returned no row");
-        }
-        stockAfterMap.set(variantId, balanceAfter);
-        stockBeforeMap.set(variantId, balanceAfter + demand);
-      }
 
       // 3. Batch reservation ceiling verification (DAG Lock Level 4).
       // Active reservations across all cart variants checked in a single query.

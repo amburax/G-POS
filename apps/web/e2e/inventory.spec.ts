@@ -35,8 +35,11 @@ test.describe("Inventory Management F5", () => {
 
     await page.click('button[type="submit"]');
 
-    // Should redirect back to inventory
-    await expect(page).toHaveURL(/.*\/inventory/);
+    // Wait for the form's own redirect to land. `/.*\/inventory/` also matched the receipt page
+    // itself, so the test clicked Movements while the save was still in flight and the form's
+    // later router.push("/inventory?...") took the page back (E2E-INV-01: a test race, not an
+    // app bug).
+    await expect(page).toHaveURL(/\/inventory\?success=receipt_created/);
 
     // 4. View movement history
     await page.getByRole("link", { name: "Movements", exact: true }).click();

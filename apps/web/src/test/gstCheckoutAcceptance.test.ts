@@ -20,12 +20,19 @@ const mockTx = {
   pendingPriceChange: {
     findMany: vi.fn(async () => []),
   },
-  // createSale reads each line's weighted average cost inside the transaction; none recorded here.
   stockLevel: {
     findMany: vi.fn(async () => []),
   },
-  // Decision 36: createSale checks active stock reservations; none exist here.
-  $queryRaw: vi.fn(async () => [{ quantity: 10, q: null }]),
+  // createSale's single stock statement (PERF-GAP-01) answers one row per variant, with the
+  // balance after the sale and the weighted average cost (none recorded here). Decision 36: the
+  // other raw read, active stock reservations, finds none.
+  $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    if (strings.join("?").includes('INSERT INTO "stock_levels"')) {
+      const variantIds = values.find((v): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string")) ?? [];
+      return variantIds.map((variantId) => ({ variantId, quantity: 10, avgCostMinor: null }));
+    }
+    return [{ quantity: 10, q: null }];
+  }),
 };
 
 const mockDb = {

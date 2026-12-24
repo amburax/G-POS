@@ -31,74 +31,116 @@ export interface CustomerHit {
 
 export const CUSTOMER_SEARCH_LIMIT = 20;
 
+/**
+ * What each customer owes, tenant-wide, by the same rule as the khata book (`khataBook.ts`)
+ * (FIN-KHATA-DRIFT-01):
+ *
+ * - A completed sale posted to the receivable ledger owes `sum(DEBIT) - sum(CREDIT)` of its
+ *   `khata_receivable_entries`, so reversals, returns and advance applications posted there count.
+ * - A sale not on the ledger owes its initial credit less payment allocations, advance allocations
+ *   and completed return refunds (never below zero).
+ * - Payment amounts not allocated to any sale are taken off the total.
+ *
+ * Allocated payments are counted once: through the ledger credit or the allocation they produced,
+ * never again as a payment. The result is never negative.
+ */
+async function computeDues(
+  tenantId: string,
+  customerIds: string[],
+  client: { $queryRaw: Prisma.TransactionClient["$queryRaw"] },
+): Promise<Map<string, number>> {
+  const ids = Prisma.join(customerIds);
+  const rows = await client.$queryRaw<{ customerId: string; saleDue: bigint | number | null; unallocated: bigint | number | null }[]>`
+    WITH s AS (
+      SELECT "id", "customerId",
+             CASE WHEN "initialOnAccountMinor" > 0 THEN "initialOnAccountMinor"
+                  ELSE GREATEST(0, "totalMinor" - "paidMinor") END AS "initialCredit"
+        FROM "sales"
+       WHERE "tenantId" = ${tenantId}
+         AND "customerId" IN (${ids})
+         AND "status" = 'COMPLETED'
+    ),
+    led AS (
+      SELECT "saleId",
+             SUM(CASE WHEN "entryType" IN ('DEBIT_CREDIT_SALE', 'DEBIT_REVERSAL') THEN "amountMinor" ELSE -"amountMinor" END) AS "bal"
+        FROM "khata_receivable_entries"
+       WHERE "tenantId" = ${tenantId}
+         AND "customerId" IN (${ids})
+         AND "saleId" IS NOT NULL
+       GROUP BY "saleId"
+    ),
+    pa AS (
+      SELECT "saleId", SUM("amountMinor") AS "amt"
+        FROM "khata_payment_allocations"
+       WHERE "tenantId" = ${tenantId} AND "saleId" IN (SELECT "id" FROM s)
+       GROUP BY "saleId"
+    ),
+    aa AS (
+      SELECT "saleId", SUM("amountMinor") AS "amt"
+        FROM "khata_advance_allocations"
+       WHERE "tenantId" = ${tenantId} AND "saleId" IN (SELECT "id" FROM s)
+       GROUP BY "saleId"
+    ),
+    rt AS (
+      SELECT "originalSaleId" AS "saleId", SUM("totalRefundMinor") AS "amt"
+        FROM "sale_returns"
+       WHERE "tenantId" = ${tenantId} AND "status" = 'COMPLETED' AND "originalSaleId" IN (SELECT "id" FROM s)
+       GROUP BY "originalSaleId"
+    ),
+    sale_due AS (
+      SELECT s."customerId",
+             SUM(CASE WHEN led."saleId" IS NOT NULL THEN led."bal"
+                      ELSE GREATEST(0, s."initialCredit" - COALESCE(pa."amt", 0) - COALESCE(aa."amt", 0) - COALESCE(rt."amt", 0))
+                 END)::bigint AS "amt"
+        FROM s
+        LEFT JOIN led ON led."saleId" = s."id"
+        LEFT JOIN pa ON pa."saleId" = s."id"
+        LEFT JOIN aa ON aa."saleId" = s."id"
+        LEFT JOIN rt ON rt."saleId" = s."id"
+       GROUP BY s."customerId"
+    ),
+    unallocated AS (
+      SELECT p."customerId", SUM(p."amountMinor" - COALESCE(x."amt", 0))::bigint AS "amt"
+        FROM "khata_payments" p
+        LEFT JOIN (
+          SELECT "khataPaymentId", SUM("amountMinor") AS "amt"
+            FROM "khata_payment_allocations"
+           WHERE "tenantId" = ${tenantId}
+           GROUP BY "khataPaymentId"
+        ) x ON x."khataPaymentId" = p."id"
+       WHERE p."tenantId" = ${tenantId}
+         AND p."customerId" IN (${ids})
+       GROUP BY p."customerId"
+    )
+    SELECT COALESCE(sd."customerId", u."customerId") AS "customerId",
+           sd."amt" AS "saleDue", u."amt" AS "unallocated"
+      FROM sale_due sd
+      FULL OUTER JOIN unallocated u ON u."customerId" = sd."customerId"
+  `;
+
+  const result = new Map<string, number>();
+  for (const id of customerIds) result.set(id, 0);
+  for (const r of rows) {
+    if (!r.customerId) continue;
+    result.set(r.customerId, Math.max(0, Number(r.saleDue ?? 0) - Number(r.unallocated ?? 0)));
+  }
+  return result;
+}
+
 export async function getCustomerDue(
   params: { tenantId: string; customerId: string },
   client: { $queryRaw: Prisma.TransactionClient["$queryRaw"] } = db,
 ): Promise<number> {
-  const [salesResult, paymentsResult] = await Promise.all([
-    client.$queryRaw<{ sum: bigint | number | null }[]>`
-      SELECT SUM("totalMinor" - "paidMinor") AS "sum"
-        FROM "sales"
-       WHERE "tenantId" = ${params.tenantId}
-         AND "customerId" = ${params.customerId}
-         AND "status" = 'COMPLETED'
-         AND "paidMinor" < "totalMinor"
-    `,
-    client.$queryRaw<{ sum: bigint | number | null }[]>`
-      SELECT SUM("amountMinor") AS "sum"
-        FROM "khata_payments"
-       WHERE "tenantId" = ${params.tenantId}
-         AND "customerId" = ${params.customerId}
-    `,
-  ]);
-
-  const salesDue = Number(salesResult[0]?.sum ?? 0);
-  const paymentsCollected = Number(paymentsResult[0]?.sum ?? 0);
-  return Math.max(0, salesDue - paymentsCollected);
+  const dues = await computeDues(params.tenantId, [params.customerId], client);
+  return dues.get(params.customerId) ?? 0;
 }
 
 export async function getCustomersDueBatch(
   params: { tenantId: string; customerIds: string[] },
   client: { $queryRaw: Prisma.TransactionClient["$queryRaw"] } = db,
 ): Promise<Map<string, number>> {
-  const result = new Map<string, number>();
-  if (params.customerIds.length === 0) return result;
-
-  const [salesResult, paymentsResult] = await Promise.all([
-    client.$queryRaw<{ customerId: string; sum: bigint | number | null }[]>`
-      SELECT "customerId", SUM("totalMinor" - "paidMinor") AS "sum"
-        FROM "sales"
-       WHERE "tenantId" = ${params.tenantId}
-         AND "customerId" IN (${Prisma.join(params.customerIds)})
-         AND "status" = 'COMPLETED'
-         AND "paidMinor" < "totalMinor"
-       GROUP BY "customerId"
-    `,
-    client.$queryRaw<{ customerId: string; sum: bigint | number | null }[]>`
-      SELECT "customerId", SUM("amountMinor") AS "sum"
-        FROM "khata_payments"
-       WHERE "tenantId" = ${params.tenantId}
-         AND "customerId" IN (${Prisma.join(params.customerIds)})
-       GROUP BY "customerId"
-    `,
-  ]);
-
-  const salesMap = new Map<string, number>();
-  for (const s of salesResult) {
-    if (s.customerId) salesMap.set(s.customerId, Number(s.sum ?? 0));
-  }
-  const paymentsMap = new Map<string, number>();
-  for (const p of paymentsResult) {
-    if (p.customerId) paymentsMap.set(p.customerId, Number(p.sum ?? 0));
-  }
-
-  for (const id of params.customerIds) {
-    const s = salesMap.get(id) ?? 0;
-    const p = paymentsMap.get(id) ?? 0;
-    result.set(id, Math.max(0, s - p));
-  }
-
-  return result;
+  if (params.customerIds.length === 0) return new Map<string, number>();
+  return computeDues(params.tenantId, params.customerIds, client);
 }
 
 export async function searchCustomers(params: {
