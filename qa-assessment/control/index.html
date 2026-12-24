@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G-POS control</title>
+<meta name="claude:search" content="Project control center for the G-POS retail point of sale. A map of every module and feature shows what is built and tested, never tested, logic only, waiting or not started, and a Growth view shows online marketing as a customer journey and marketplaces as a channel grid. Clicks collect in an outbox sent to Claude Code as one batch, and jobs move through queued, running, needs you and done. Also holds owner decisions, defects, a counter demo checklist, risks and scope. Looks like a mission control dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* G-POS colours (apps/web globals.css: slate ink, sky primary). Layout follows the Environment Audit control page:
+   a dark bar with tabs and the outbox, then one screen per job. Every feature is one tile whose mark comes from evidence. */
+:root{
+  --canvas:#f8fafc; --surface:#ffffff; --soft:#f1f5f9; --chrome:#0f172a; --chrome-ink:#f8fafc; --chrome-muted:#a5b4c8;
+  --ink:#0f172a; --muted:#5b6b80; --line:#e2e8f0; --line-strong:#b6c2d2;
+  --primary:#0369a1; --primary-wash:#e0f2fe; --on-primary:#ffffff;
+  --amber:#92400e; --amber-fill:#f59e0b; --amber-wash:#fef3c7;
+  --emerald:#047857; --emerald-wash:#d1fae5; --on-emerald:#ffffff;
+  --coral:#b91c1c; --coral-wash:#fee2e2; --focus:#1d4ed8;
+  --sans:'Hanken Grotesk','Segoe UI',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --canvas:#0b1220; --surface:#111a2b; --soft:#1a2538; --chrome:#060b14; --chrome-ink:#eef2f7; --chrome-muted:#94a3b8;
+  --ink:#e2e8f0; --muted:#9aa8bb; --line:#243044; --line-strong:#3e4f69;
+  --primary:#38bdf8; --primary-wash:#0c2a3f; --on-primary:#04121c;
+  --amber:#fbbf24; --amber-fill:#d97706; --amber-wash:#3a2a0a;
+  --emerald:#34d399; --emerald-wash:#0d2e24; --on-emerald:#03140e;
+  --coral:#f87171; --coral-wash:#3b1414; --focus:#7cc4ff}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --canvas:#0b1220; --surface:#111a2b; --soft:#1a2538; --chrome:#060b14; --chrome-ink:#eef2f7; --chrome-muted:#94a3b8;
+  --ink:#e2e8f0; --muted:#9aa8bb; --line:#243044; --line-strong:#3e4f69;
+  --primary:#38bdf8; --primary-wash:#0c2a3f; --on-primary:#04121c;
+  --amber:#fbbf24; --amber-fill:#d97706; --amber-wash:#3a2a0a;
+  --emerald:#34d399; --emerald-wash:#0d2e24; --on-emerald:#03140e;
+  --coral:#f87171; --coral-wash:#3b1414; --focus:#7cc4ff}
+:root[data-theme="light"]{color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.5 var(--sans);-webkit-text-size-adjust:100%;overflow-x:clip}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{text-wrap:balance;line-height:1.25}
+h2{font-size:18px;font-weight:650}
+h3{font-size:15px;font-weight:600}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.55}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.mono{font-family:var(--mono);font-size:12.5px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+
+header{position:sticky;top:0;z-index:10;background:var(--chrome);color:var(--chrome-ink)}
+.bar{max-width:1240px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.brand{font-weight:700;font-size:16px}
+nav{display:flex;gap:2px;overflow-x:auto;flex:1 1 auto;min-width:0;scrollbar-width:none}
+nav button{background:none;border:0;color:var(--chrome-muted);padding:7px 12px;border-radius:6px;white-space:nowrap;font-weight:500;min-height:38px}
+nav button:hover{color:var(--chrome-ink)}
+nav button[aria-selected="true"]{background:rgba(255,255,255,.13);color:var(--chrome-ink)}
+.checked{color:var(--chrome-muted);font-size:13px}
+.outbtn{border:1px solid rgba(255,255,255,.3);background:none;color:var(--chrome-ink);border-radius:6px;padding:7px 14px;font-weight:600}
+.outbtn.has{background:var(--amber-fill);border-color:var(--amber-fill);color:#241600}
+
+main{max-width:1240px;margin:0 auto;padding:22px 16px 72px}
+.view{display:flex;flex-direction:column;gap:28px}
+.head{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin-bottom:10px}
+.head p{color:var(--muted);font-size:14px;max-width:70ch}
+.lede{font-size:24px;font-weight:600;line-height:1.35;max-width:36em;text-wrap:balance}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;min-width:0}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.row{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row>.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.row .t{font-weight:550}
+.empty{padding:16px 14px;color:var(--muted)}
+.notice{background:var(--amber-wash);color:var(--amber);border-radius:8px;padding:10px 14px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+.btn{border:1px solid var(--line-strong);background:var(--surface);border-radius:6px;padding:6px 12px;font-size:14px;font-weight:500;white-space:nowrap;min-height:36px}
+.btn:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+.btn.main{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.btn.main:hover:not(:disabled){color:var(--on-primary);filter:brightness(1.08)}
+.btn.opt{white-space:normal;text-align:left}
+.btn.picked{background:var(--primary-wash);border-color:var(--primary);color:var(--primary)}
+.tag{display:inline-block;border-radius:4px;padding:1px 7px;font-size:12.5px;font-weight:550;background:var(--soft);color:var(--muted);white-space:nowrap}
+.tag.ok{background:var(--emerald-wash);color:var(--emerald)} .tag.warn{background:var(--amber-wash);color:var(--amber)}
+.tag.bad{background:var(--coral-wash);color:var(--coral)} .tag.info{background:var(--primary-wash);color:var(--primary)}
+input[type=text],input[type=search],select,textarea{width:100%;border:1px solid var(--line-strong);background:var(--surface);border-radius:6px;padding:8px 10px;font-size:16px}
+textarea{min-height:64px;resize:vertical}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:13.5px;color:var(--muted)}
+label.f>*{color:var(--ink)}
+
+/* feature tiles */
+.tile{width:30px;height:30px;border-radius:6px;border:1.5px solid transparent;display:grid;place-items:center;font-size:14px;font-weight:700;padding:0;line-height:1;flex:none}
+.s-approved{background:var(--emerald);color:var(--on-emerald)}
+.s-built{background:var(--emerald-wash);border-color:var(--emerald);color:var(--emerald)}
+.s-unproven{background:var(--amber-fill);color:#241600}
+.s-logic{background:var(--primary-wash);border-color:var(--primary);color:var(--primary)}
+.s-building{background:var(--primary);color:var(--on-primary)}
+.s-planned{background:var(--soft);border-color:var(--line-strong);color:var(--muted)}
+.s-blocked{background:var(--coral-wash);border-color:var(--coral);color:var(--coral)}
+.s-failing{background:var(--coral);color:var(--surface)}
+.s-proposed{background:transparent;border:1.5px dashed var(--muted);color:var(--muted)}
+button.tile:hover{outline:2px solid var(--ink);outline-offset:1px}
+.tile.dim{opacity:.18}
+.meter{display:flex;height:16px;border-radius:5px;overflow:hidden;gap:2px}
+.meter>span{min-width:3px}
+.meter>.s-built{background:color-mix(in srgb,var(--emerald) 55%,var(--surface))}
+.meter>.s-planned{background:var(--line-strong)}
+.meter>.s-blocked{background:color-mix(in srgb,var(--coral) 55%,var(--surface))}
+.meter>.s-logic{background:color-mix(in srgb,var(--primary) 35%,var(--surface))}
+.legend{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:4px 11px 4px 5px;font-size:14px;min-height:34px}
+.chip .tile{width:22px;height:22px;font-size:12px;border-radius:5px}
+.chip b{font-variant-numeric:tabular-nums}
+.chip[aria-pressed="true"]{border-color:var(--ink);background:var(--soft)}
+.health{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.health .chip{padding:4px 11px}
+
+.stages{display:grid;grid-template-columns:repeat(6,minmax(130px,1fr));gap:6px;overflow-x:auto;padding:2px 2px 6px}
+.stage{border:0;border-top:5px solid var(--line-strong);background:var(--surface);text-align:left;padding:9px 10px;border-radius:0 0 8px 8px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.stage.approved{border-top-color:var(--emerald)} .stage.waiting{border-top-color:var(--amber-fill)}
+.stage b{font-size:14px}
+.stage span{font-size:13px;color:var(--muted)}
+.stage .meter{height:6px;margin-top:6px}
+
+.grp{padding:10px 14px 6px;font-size:13px;font-weight:600;color:var(--muted);background:var(--soft);border-top:1px solid var(--line)}
+.grp:first-child{border-top:0;border-radius:10px 10px 0 0}
+.mod{border-top:1px solid var(--line)}
+.modhead{display:grid;grid-template-columns:minmax(190px,260px) minmax(0,1fr) auto;gap:8px 18px;align-items:center;padding:11px 14px}
+.modname{background:none;border:0;text-align:left;padding:0;font-weight:600;font-size:15.5px;display:flex;gap:8px;align-items:center;min-height:30px}
+.modname::before{content:"";border:solid var(--muted);border-width:0 2px 2px 0;width:7px;height:7px;transform:rotate(-45deg);flex:none}
+.modname[aria-expanded="true"]::before{transform:rotate(45deg)}
+.lock{font-size:12px;font-weight:600;color:var(--coral);border:1px solid var(--coral);border-radius:4px;padding:0 5px}
+.tiles{display:flex;flex-wrap:wrap;gap:5px}
+.feat{display:grid;grid-template-columns:30px minmax(200px,1.5fr) repeat(3,96px) minmax(180px,1.4fr);gap:12px;align-items:center;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:9px 14px}
+button.feat:hover{background:var(--soft)}
+.feat .nm{font-weight:500;overflow-wrap:anywhere}
+.feathead{color:var(--muted);font-size:13px}
+.detail{background:color-mix(in srgb,var(--soft) 45%,transparent)}
+
+/* growth */
+.twin{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.fig{padding:16px}
+.fig .big{font-size:40px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+.fig .meter{margin:12px 0 8px}
+.scroll{overflow-x:auto}
+.mx{border-collapse:separate;border-spacing:6px;width:100%;min-width:900px}
+.mx th{font-size:13px;color:var(--muted);font-weight:500;text-align:left;padding:0 4px;border:0}
+.mx th.ch{font-size:15px;color:var(--ink);font-weight:600;width:150px;vertical-align:top;padding-top:8px}
+.mx td{background:var(--soft);border:0;border-radius:8px;padding:6px;vertical-align:top;min-width:110px}
+.mx td.none{background:transparent;border:1.5px dashed var(--line);color:var(--muted);text-align:center;font-size:13px;vertical-align:middle}
+.mini{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.mini+.mini{margin-top:5px}
+.mini .tile{width:22px;height:22px;font-size:12px;border-radius:5px}
+button.mini:hover{border-color:var(--primary)}
+.journey{display:grid;grid-template-columns:repeat(6,minmax(170px,1fr));gap:8px;overflow-x:auto;padding-bottom:4px}
+.jcol{background:var(--soft);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.jcol h3{font-size:15px}
+.jcol .muted{margin-bottom:4px}
+
+.board{display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:12px;overflow-x:auto;padding-bottom:4px}
+.lane{background:var(--soft);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.lane h3{display:flex;justify-content:space-between}
+.job{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:5px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 14px;border-top:1px solid var(--line);vertical-align:top}
+th{border-top:0;color:var(--muted);font-weight:500;font-size:13px}
+td.num{font-variant-numeric:tabular-nums}
+dialog{border:0;padding:0;background:var(--surface);color:var(--ink);width:min(540px,100vw);max-width:100vw;height:100%;max-height:100%;margin:0 0 0 auto;box-shadow:-12px 0 40px rgba(10,18,32,.28)}
+dialog::backdrop{background:rgba(10,18,32,.45)}
+.sheet{padding:20px;display:flex;flex-direction:column;gap:18px}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0}
+.facts dt{color:var(--muted)} .facts dd{margin:0;overflow-wrap:anywhere}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--chrome);color:var(--chrome-ink);padding:10px 16px;border-radius:8px;z-index:30;max-width:calc(100vw - 32px)}
+.talk{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:20px;align-items:start}
+.topic{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:11px 14px;overflow-wrap:anywhere}
+.topic:first-child{border-top:0}
+.topic:hover,.topic[aria-current="true"]{background:var(--soft)}
+.msg{padding:14px 16px;border-top:1px solid var(--line)}
+.msg:first-child{border-top:0}
+.msg.you{background:var(--primary-wash)}
+.msg .who{font-size:13px;color:var(--muted);margin-bottom:4px}
+.plain{white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch}
+.md{max-width:72ch;overflow-wrap:anywhere}
+.md>*+*{margin-top:10px}
+.md ul,.md ol{margin-bottom:0;padding-left:22px}
+.md li+li{margin-top:4px}
+.md code{font-family:var(--mono);font-size:.9em;background:var(--soft);border-radius:4px;padding:1px 5px}
+.md a{color:var(--primary)}
+.offers{margin-top:12px;border:1px solid var(--line);border-radius:8px}
+#v-say{margin-top:14px}
+#v-say textarea{min-height:92px}
+.back{display:none}
+@media (max-width:860px){
+  .talk{grid-template-columns:minmax(0,1fr)}
+  .talk.one #v-topics{display:none}
+  .back{display:inline-block}
+  .cols,.twin{grid-template-columns:minmax(0,1fr)}
+  .lede{font-size:20px}
+  .modhead{grid-template-columns:minmax(0,1fr) auto}
+  .modhead .tiles{grid-column:1/-1;grid-row:2}
+  .feat{grid-template-columns:30px minmax(0,1fr);gap:4px 12px}
+  .feat>*:nth-child(n+3){grid-column:2}
+  .feat .lbl::before{content:attr(data-l) ": ";color:var(--muted);font-size:13px}
+  .feathead{display:none}
+  .row{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <h1 class="brand">G-POS control</h1>
+  <nav id="nav" role="tablist" aria-label="Views"></nav>
+  <span class="checked" id="checked"></span>
+  <button class="outbtn" id="outbtn" type="button">Outbox</button>
+</div></header>
+<main>
+  <div id="banner"></div>
+  <div class="view" data-view="map"><section id="v-top"></section><section id="v-next"></section><section id="v-stages"></section><section id="v-map"></section></div>
+  <div class="view" data-view="growth" hidden><section id="v-gtop"></section><section id="v-market"></section><section id="v-journey"></section><section id="v-gdec"></section></div>
+  <div class="view" data-view="work" hidden><section id="v-outbox"></section><section id="v-jobs"></section><section id="v-repo"></section><section id="v-days"></section></div>
+  <div class="view" data-view="talk" hidden><div class="talk" id="talkgrid"><section id="v-topics"></section><div><section id="v-thread"></section><section id="v-say"></section></div></div></div>
+  <div class="view" data-view="decisions" hidden><section id="v-dec"></section><section id="v-ext"></section></div>
+  <div class="view" data-view="quality" hidden><section id="v-defects"></section><section id="v-demo"></section><section id="v-risks"></section></div>
+  <div class="view" data-view="scope" hidden><section id="v-scope"></section><section id="v-parking"></section></div>
+</main>
+<dialog id="sheet" aria-label="Details"></dialog>
+
+<script>
+(function(){
+'use strict';
+/* ---------- vocabulary ---------- */
+var STATE = {
+  approved:['✓','Approved'], built:['✓','Built and tested'], unproven:['?','Built, never tested'], logic:['L','Logic only, no screen'],
+  building:['…','Partly built'], failing:['×','Check failing'], blocked:['!','Waiting'], planned:['·','Not started'], proposed:['+','Proposed, needs your OK']
+};
+var ORDER = ['approved','built','unproven','logic','building','failing','blocked','planned'];
+var PART = {done:['Done','ok'], part:['Partly','info'], none:['Not started',''], na:['Not needed','']};
+var TEST = {passed:['Passed','ok'], failed:['Failing','bad'], compiled:['Not re-run','warn'], none:['None yet',''], na:['Not needed','']};
+var TYPE = {verify:'Run tests', check:'Check', build:'Build', fix:'Fix', decide:'Record decision', approve:'Record approval', defect:'Log defect', ask:'Question', do:'Instruction', reply:'Reply', scope:'Approve into scope', park:'Park idea'};
+var LANE = {queued:'Queued', running:'Running', 'needs-you':'Needs you', done:'Done'};
+var TABS = [['map','Map'],['growth','Growth'],['work','Work'],['talk','Talk'],['decisions','Decisions'],['quality','Quality'],['scope','Scope']];
+var GRP = {core:'Counter, stock and customers', comply:'Compliance and security', ops:'Store operations and release', grow:'Grow online'};
+var CH = [['flipkart','Flipkart'],['all','Every channel'],['more','Amazon, Meesho, Shopify']];
+var STEP = [['connect','Connect'],['list','Listings'],['stock','Stock sync'],['orders','Orders in'],['sale','Becomes a sale'],['returns','Returns'],['payout','Payouts']];
+var JR = [['capture','Find and capture'],['segment','Segment'],['reach','Reach out'],['reward','Reward'],['return','Bring back'],['measure','Measure']];
+var SUITES = [['unit','Unit'],['component','Component'],['integration','Integration'],['e2e','Playwright']];
+
+/* ---------- state ---------- */
+var D = {modules:[], jobs:[], decisions:[], defects:[], demo:[], risks:[], gates:[], days:[], talks:[], msgs:[], parking:[], map:null};
+var ui = {tab:'map', open:{}, filter:'', q:'', instr:'', idea:'', defTitle:'', defText:'', reply:{}, note:'', sheet:null, talk:'', say:'', sayTarget:'', sayTitle:''};
+var db = null, comments = null, canSend = 'off', threadId = null, sending = false;
+
+/* ---------- helpers ---------- */
+function add(n, c){ if (c == null || c === false || c === '') return; if (Array.isArray(c)) c.forEach(function(x){ add(n, x); }); else n.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c))); }
+function h(tag, props){
+  var n = document.createElement(tag), k, v;
+  for (k in props || {}){ v = props[k];
+    if (v == null || v === false) continue;
+    if (k === 'text') n.textContent = v; else if (k === 'class') n.className = v; else if (k === 'value') n.value = v;
+    else if (k.slice(0,2) === 'on') n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? '' : v); }
+  for (var i = 2; i < arguments.length; i++) add(n, arguments[i]);
+  return n;
+}
+function $(id){ return document.getElementById(id); }
+function tag(text, kind){ return h('span', {class:'tag ' + (kind || ''), text:text}); }
+function btn(text, fn, cls, extra){ return h('button', Object.assign({class:'btn ' + (cls || ''), type:'button', onclick:fn, text:text}, extra || {})); }
+function head(title, sub){ return h('div', {class:'head'}, h('h2', {text:title}), sub && h('p', {text:sub})); }
+function ago(iso){ if (!iso) return ''; var m = (Date.now() - new Date(iso)) / 6e4;
+  return m < 1 ? 'just now' : m < 60 ? Math.round(m) + ' min ago' : m < 48*60 ? Math.round(m/60) + ' h ago' : Math.round(m/1440) + ' days ago'; }
+function day(iso){ if (!iso) return ''; var d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(iso + 'T12:00:00') : new Date(iso); return d.toLocaleDateString('en-GB', {day:'numeric', month:'short'}); }
+function plural(n, one, many){ return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+function num(n){ return Number(n || 0).toLocaleString('en-IN'); }
+function toast(t){ var e = h('div', {class:'toast', role:'status', text:t}); (sheet.open ? sheet : document.body).appendChild(e); setTimeout(function(){ e.remove(); }, 3600); }
+function now(){ return new Date().toISOString(); }
+
+/* ---------- derived ---------- */
+/* Keep in step with stateOf() in apps/web/scripts/status-snapshot.mjs. */
+function stateOf(f){
+  if (f.prop) return 'proposed';
+  if (f.g === 'approved') return 'approved';
+  if (f.t === 'failed') return 'failing';
+  if (f.be === 'na' && f.ui === 'na') return f.t === 'passed' ? 'built' : f.b ? 'blocked' : 'planned';
+  var started = [f.be, f.ui].some(function(v){ return v === 'done' || v === 'part'; });
+  if (!started) return f.b ? 'blocked' : 'planned';
+  if (f.lib) return 'logic';
+  if (f.be === 'part' || f.ui === 'part') return 'building';
+  return f.t === 'passed' ? 'built' : 'unproven';
+}
+function modules(){ return D.modules.slice().sort(function(a,b){ return a.order - b.order; }); }
+function featuresOf(m){ return Object.keys(m.f || {}).map(function(id){ return Object.assign({}, m.f[id], {id:id, m:m.id, mn:m.n, s:m.f[id].s || m.stage, lock:m.lock}); }).sort(function(a,b){ return a.o - b.o; }); }
+function all(){ return modules().reduce(function(a, m){ return a.concat(featuresOf(m)); }, []); }
+function inScope(list){ return list.filter(function(f){ return !f.prop; }); }
+function counts(list){ var c = {}; list.forEach(function(f){ var s = stateOf(f); c[s] = (c[s] || 0) + 1; }); return c; }
+function drafts(){ return D.jobs.filter(function(j){ return j.status === 'draft'; }).sort(function(a,b){ return a.createdAt < b.createdAt ? -1 : 1; }); }
+function jobFor(key){ return D.jobs.filter(function(j){ return j.key === key; }).sort(function(a,b){ return a.createdAt < b.createdAt ? 1 : -1; })[0]; }
+function openDec(){ return D.decisions.filter(function(d){ return d.status === 'open' && d.who !== 'ca'; }); }
+function matches(f){
+  if (ui.filter && stateOf(f) !== ui.filter) return false;
+  var q = ui.q.trim().toLowerCase();
+  return !q || [f.id, f.n, f.mn, f.b, f.p, f.ref, f.ev].join(' ').toLowerCase().indexOf(q) > -1;
+}
+function meter(c, label){ return h('div', {class:'meter', role:'img', 'aria-label':label}, ORDER.filter(function(s){ return c[s]; }).map(function(s){ return h('span', {class:'s-' + s, style:'flex:' + c[s], title:STATE[s][1] + ': ' + c[s]}); })); }
+
+/* ---------- writes ---------- */
+function fail(e){ toast('Not saved: ' + ((e && e.message) || 'try again')); throw e; }
+function patch(path, data){ if (!db){ toast('Sign in to Claude to save.'); return Promise.reject(new Error('no db')); }
+  return db.doc(path).update(Object.assign({}, data, {updatedAt:now()})).catch(fail); }
+function addJob(job){
+  if (!db){ toast('Sign in to Claude to save.'); return; }
+  var old = D.jobs.find(function(j){ return j.status === 'draft' && j.key === job.key; });
+  var p = old ? patch('jobs/' + old.id, job)
+    : db.doc('jobs/J' + Date.now().toString(36)).set(Object.assign({status:'draft', note:'', createdAt:now(), updatedAt:now()}, job)).catch(fail);
+  p.then(function(){ toast(old ? 'Outbox item changed.' : 'Added to outbox. Nothing is sent yet.'); }, function(){});
+}
+function dropJob(id){ if (db) db.doc('jobs/' + id).delete().catch(fail); }
+/* A button that turns into its job's status once clicked, so nothing is requested twice. */
+function jobButton(label, job, cls, live){
+  var j = jobFor(job.key);
+  if (j && j.status === 'draft') return btn('In outbox', function(){ show('work'); }, 'picked');
+  if (j && ['queued','running','needs-you'].indexOf(j.status) > -1) return btn(LANE[j.status], function(){ show('work'); }, 'picked');
+  return btn(label, function(){ addJob(Object.assign({}, job, live ? live() : {})); }, cls);
+}
+
+/* ---------- sending ---------- */
+function compose(list, batch){
+  function lines(withNotes){ return list.map(function(j, i){
+    return (i+1) + '. [' + j.id + '] ' + (TYPE[j.type] || j.type) + ' | ' + j.target + ' | ' + j.title + (j.note ? (withNotes ? ' | Note: ' + j.note.replace(/\s+/g, ' ') : ' | Note: see the job on the page') : ''); }).join('\n'); }
+  var top = 'G-POS control page jobs, batch ' + batch + ', ' + plural(list.length, 'job') + '. Do them in order with the gpos-control skill and update each job on this page. A single answer wins over an "accept recommended" job.\n';
+  var text = top + lines(true);
+  return new Blob([text]).size > 4000 ? top + lines(false) : text;
+}
+function markSent(list, batch, how){ return Promise.all(list.map(function(j){ return patch('jobs/' + j.id, {status:'queued', batch:batch, sentAt:now(), via:how}); })); }
+function newBatch(){ var d = new Date(), p = function(x){ return String(x).padStart(2, '0'); }; return 'B' + p(d.getMonth()+1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); }
+/* Posts a comment that wakes the listening Claude Code chat. A thread that is gone falls back to a new one. */
+async function toClaude(text, el, thread){
+  if (thread) try { return (await comments.sendToClaude({threadId:thread, text:text})).threadId; }
+    catch(e){ if (e && (e.code === 'consent_required' || e.code === 'claude_unavailable')) throw e; }
+  return (await comments.sendToClaude({anchor:await comments.anchorFor(el), text:text})).threadId;
+}
+function whyNot(e){ var c = (e && e.code) || 'unknown error';
+  return c === 'consent_required' ? 'Not sent. Allow this page to comment for you, then press Send again.'
+    : c === 'claude_unavailable' ? 'Nothing was sent: no Claude Code session is listening. Use Copy message.' : 'Not sent (' + c + '). Use Copy message.'; }
+async function send(){
+  var list = drafts(), batch = newBatch();
+  if (!list.length || sending || !comments) return;
+  sending = true; render('outbox');
+  var sent = false;
+  try { threadId = await toClaude(compose(list, batch), $('v-outbox'), threadId); sent = true; } catch(e){ toast(whyNot(e)); }
+  if (sent) try { await markSent(list, batch, 'comment'); toast('Sent ' + plural(list.length, 'job') + '. Now type "go" in the Claude Code chat.'); }
+    catch(e){ toast('Sent, but some items still show as unsent. Remove them so they are not sent twice.'); }
+  sending = false; checkSend();
+}
+async function copyBatch(){
+  var list = drafts(), batch = newBatch(), text = compose(list, batch);
+  try { await navigator.clipboard.writeText(text); } catch(e){ return openSheet({kind:'copy', text:text}); }
+  try { await markSent(list, batch, 'copy'); toast('Copied and queued. Paste it into Claude Code.'); } catch(e){}
+}
+function checkSend(){ if (!comments) return render('outbox', 'say'); comments.canSendToClaude().then(function(v){ canSend = v; render('outbox', 'say'); }, function(){ canSend = 'off'; render('outbox', 'say'); }); }
+
+/* ---------- map view ---------- */
+function mark(f, dim){ var s = stateOf(f); return h('button', {class:'tile s-' + s + (dim ? ' dim' : ''), type:'button', title:f.id + ' ' + f.n + ': ' + STATE[s][1], 'aria-label':f.n + ', ' + STATE[s][1], onclick:function(){ openSheet({kind:'feature', id:f.id}); }}, STATE[s][0]); }
+function mini(f){ var s = stateOf(f); return h('button', {class:'mini', type:'button', title:STATE[s][1], onclick:function(){ openSheet({kind:'feature', id:f.id}); }}, h('span', {class:'tile s-' + s, 'aria-hidden':'true'}, STATE[s][0]), h('span', null, f.n, h('span', {class:'muted', text:' · ' + STATE[s][1]}))); }
+function cell(l, v){ return h('span', {class:'lbl', 'data-l':l}, tag(v[0], v[1])); }
+function suiteChip(k, label){
+  var t = D.map && D.map.tests && D.map.tests[k];
+  var kind = !t ? 'warn' : t.failed ? 'bad' : t.partial ? 'warn' : 'ok';
+  var text = !t ? 'not run' : t.failed ? t.failed + ' failing' : num(t.passed) + '/' + num(t.total) + (t.partial ? ' (partial run)' : '');
+  return h('span', {class:'chip'}, h('span', null, label), tag(text, kind));
+}
+var R = {};
+R.top = function(){
+  var everything = all(), list = inScope(everything), c = counts(list), n = list.length, prop = everything.length - n;
+  if (!n) return h('p', {class:'muted', text:'Loading the project map.'});
+  var repo = D.map && D.map.repo, open = D.defects.filter(function(d){ return d.stage !== 'closed'; }).length, wait = (c.blocked||0) + (c.failing||0);
+  return [
+    h('p', {class:'lede', text:(c.built||0) + ' of ' + n + ' features are built and tested.' + (c.unproven ? ' ' + c.unproven + ' are built but never tested.' : '') + (c.logic ? ' ' + c.logic + ' are tested logic with no screen yet.' : '') + (wait ? ' ' + wait + ' are waiting or failing.' : '')}),
+    h('div', {style:'margin:16px 0 12px'}, meter(c, 'Features by state')),
+    h('div', {class:'legend'}, ORDER.filter(function(s){ return c[s]; }).map(function(s){
+      return h('button', {class:'chip', type:'button', 'aria-pressed':String(ui.filter === s), onclick:function(){ ui.filter = ui.filter === s ? '' : s; render('top','map'); }}, h('span', {class:'tile s-' + s}, STATE[s][0]), STATE[s][1], h('b', {text:c[s]})); }),
+      prop ? h('button', {class:'chip', type:'button', 'aria-pressed':String(ui.filter === 'proposed'), onclick:function(){ ui.filter = ui.filter === 'proposed' ? '' : 'proposed'; render('top','map'); }}, h('span', {class:'tile s-proposed'}, '+'), 'Proposed, outside scope', h('b', {text:prop})) : null),
+    h('div', {class:'health'}, SUITES.map(function(s){ return suiteChip(s[0], s[1]); }),
+      h('span', {class:'chip'}, 'Open defects', tag(String(open), open ? 'bad' : 'ok')),
+      repo && h('span', {class:'chip'}, h('span', {class:'mono', text:repo.branch + ' ' + repo.head}), repo.unpushed ? tag(plural(repo.unpushed, 'commit') + ' not pushed', 'warn') : tag('pushed', 'ok')))
+  ];
+};
+R.next = function(){
+  var sg = (D.map && D.map.suggest) || [], block = openDec().filter(function(d){ return d.blocks; });
+  var left = h('div', {class:'panel'});
+  sg.forEach(function(s){ var j = jobFor('sg-' + s.id); if (j && j.status === 'done') return;
+    left.appendChild(h('div', {class:'row'}, h('div', {class:'grow'}, h('div', {class:'t', text:s.title}), h('div', {class:'muted small', text:s.why})), jobButton('Add to outbox', {key:'sg-' + s.id, type:s.type, target:s.target, title:s.title}))); });
+  if (!left.children.length) left.appendChild(h('div', {class:'empty', text:'No suggestions left. Claude adds new ones when jobs finish.'}));
+  var right = h('div', {class:'panel'});
+  D.jobs.filter(function(j){ return j.status === 'needs-you' || j.status === 'failed'; }).forEach(function(j){ right.appendChild(h('div', {class:'row'}, h('div', {class:'grow'}, h('div', {class:'t', text:j.title}), h('div', {class:'muted small', text:j.ask || j.result || ''})), btn('Reply', function(){ show('work'); }))); });
+  fresh().forEach(function(t){ right.appendChild(h('div', {class:'row'}, h('div', {class:'grow'}, h('div', {class:'t', text:t.title}), h('div', {class:'muted small', text:'Claude answered in Talk'})), btn('Read', function(){ show('talk'); pickTalk(t.id); }))); });
+  block.forEach(function(d){ right.appendChild(h('div', {class:'row'}, h('div', {class:'grow'}, h('div', {class:'t', text:d.q}), h('div', {class:'muted small', text:'Holds up: ' + d.blocksWhat})), btn('Decide', function(){ show('decisions'); }))); });
+  if (!right.children.length) right.appendChild(h('div', {class:'empty', text:'Nothing is waiting on you.'}));
+  return h('div', {class:'cols'}, h('div', null, head('Do next'), left), h('div', null, head('Waiting on you'), right));
+};
+R.stages = function(){
+  var st = (D.map && D.map.stages) || [], list = inScope(all());
+  return [head('Release path', 'A stage closes only when you approve it.'), h('div', {class:'stages'}, st.map(function(s){
+    var own = list.filter(function(f){ return f.s === s.id; }), c = counts(own), ok = (c.approved||0) + (c.built||0);
+    var line = s.g === 'approved' ? 'Approved ' + day(s.d) : s.g === 'waiting' ? 'Needs your approval' : own.length ? ok + ' of ' + own.length + ' tested' : '';
+    return h('button', {class:'stage ' + s.g, type:'button', onclick:function(){ openSheet({kind:'stage', id:s.id}); }}, h('b', {text:s.id}), h('div', {text:s.n}), h('span', {text:line}), own.length ? meter(c, s.n + ' features by state') : null); }))];
+};
+R.map = function(){
+  var search = h('input', {type:'search', id:'q', value:ui.q, placeholder:'Find a feature, defect or reference', 'aria-label':'Find a feature', style:'max-width:320px', oninput:function(e){ ui.q = e.target.value; drawMods(); }});
+  var box = h('div', {class:'panel'});
+  function drawMods(){
+    box.replaceChildren();
+    var last = '', active = !!(ui.q.trim() || ui.filter);
+    modules().forEach(function(m){
+      var fs = featuresOf(m), hit = fs.filter(matches), open = active || !!ui.open[m.id], sc = inScope(fs), c = counts(sc);
+      if (active && !hit.length) return;
+      if (m.grp !== last){ last = m.grp; box.appendChild(h('div', {class:'grp', text:GRP[m.grp] || m.grp})); }
+      var ok = (c.approved||0) + (c.built||0);
+      box.appendChild(h('div', {class:'mod'},
+        h('div', {class:'modhead'},
+          h('button', {class:'modname', type:'button', 'aria-expanded':String(open), onclick:function(){ if (active) return; ui.open[m.id] = !open; drawMods(); }}, m.n, m.lock && h('span', {class:'lock', title:'Owner lock: only you can unlock this code', text:'Locked'})),
+          h('div', {class:'tiles'}, fs.map(function(f){ return mark(f, !matches(f)); })),
+          h('span', {class:'muted small', text:ok + ' of ' + sc.length + ' tested'})),
+        open && h('div', {class:'detail'},
+          h('div', {class:'feat feathead', 'aria-hidden':'true'}, h('span'), h('span', {text:'Feature'}), h('span', {text:'Backend'}), h('span', {text:'Screen'}), h('span', {text:'Tests'}), h('span', {text:'Pending'})),
+          (active ? hit : fs).map(function(f){ var s = stateOf(f);
+            return h('button', {class:'feat', type:'button', onclick:function(){ openSheet({kind:'feature', id:f.id}); }},
+              h('span', {class:'tile s-' + s, role:'img', 'aria-label':STATE[s][1]}, STATE[s][0]), h('span', {class:'nm', text:f.n}),
+              cell('Backend', PART[f.be] || PART.none), cell('Screen', PART[f.ui] || PART.none), cell('Tests', TEST[f.t] || TEST.none),
+              h('span', {class:'small ' + (f.b ? '' : 'muted'), text:f.b ? 'Waiting: ' + f.b : f.p || f.x || (f.prop ? 'Proposed: needs your OK' : '')})); }))));
+    });
+    if (!box.children.length) box.appendChild(h('div', {class:'empty', text:'No feature matches. Clear the search or the state filter.'}));
+  }
+  drawMods();
+  return [h('div', {class:'head', style:'justify-content:space-between'}, h('h2', {text:'Project map'}), search), box];
+};
+
+/* ---------- growth view ---------- */
+function grow(mod){ var m = D.modules.find(function(x){ return x.id === mod; }); return m ? featuresOf(m) : []; }
+function figure(title, list, extra){
+  var sc = inScope(list), c = counts(sc), prop = list.length - sc.length;
+  return h('div', {class:'panel fig'}, h('h3', {text:title}),
+    h('div', {class:'big', text:(c.built||0) + ' of ' + sc.length}), h('div', {class:'muted', text:'live: built and tested'}),
+    meter(c, title + ' by state'),
+    h('div', {class:'legend'}, ORDER.filter(function(s){ return c[s] && s !== 'built'; }).map(function(s){ return h('span', {class:'chip'}, h('span', {class:'tile s-' + s}, STATE[s][0]), STATE[s][1], h('b', {text:c[s]})); }),
+      prop ? h('span', {class:'chip'}, h('span', {class:'tile s-proposed'}, '+'), 'Proposed', h('b', {text:prop})) : null),
+    extra ? h('p', {class:'small muted', style:'margin-top:10px', text:extra}) : null);
+}
+R.gtop = function(){
+  var mp = grow('marketplace'), mk = all().filter(function(f){ return f.j; });
+  if (!mp.length && !mk.length) return h('p', {class:'muted', text:'Loading growth.'});
+  var lib = inScope(mk).filter(function(f){ return stateOf(f) === 'logic'; }).length;
+  var fk = inScope(mp).filter(function(f){ return f.ch === 'flipkart'; }), fkc = counts(fk);
+  return [h('p', {class:'lede', style:'margin-bottom:16px', text:'Selling online: ' + (fkc.unproven || 0) + ' Flipkart steps are built but never tested, and ' + (fkc.blocked || 0) + ' wait on your decisions. Marketing: ' + lib + ' pieces are written and tested but have no screen.'}),
+    h('div', {class:'twin'}, figure('Online marketplace', mp, 'Turning Flipkart orders into sales and fixing webhook stock wait on decisions D-02 and D-03.'),
+      figure('Online marketing', mk, 'Counts every feature on the customer journey, including loyalty, offers and segments from other modules.'))];
+};
+R.market = function(){
+  var list = grow('marketplace');
+  var table = h('table', {class:'mx'}, h('thead', null, h('tr', null, h('th', {text:''}), STEP.map(function(s){ return h('th', {text:s[1]}); }))),
+    h('tbody', null, CH.map(function(c){
+      return h('tr', null, h('th', {class:'ch', scope:'row', text:c[1]}), STEP.map(function(s){
+        var fs = list.filter(function(f){ return f.ch === c[0] && f.step === s[0]; });
+        return fs.length ? h('td', null, fs.map(mini)) : h('td', {class:'none', text:'Not planned'}); })); })));
+  return [head('Marketplace channels', 'Each row is a sales channel and each column a step an order goes through. Click a card for details and actions.'), h('div', {class:'scroll'}, table)];
+};
+R.journey = function(){
+  var list = all().filter(function(f){ return f.j; });
+  return [head('Marketing journey', 'How a shopper is found, reached, rewarded and brought back. Pieces come from Marketing, Customers, Offers and Reports.'),
+    h('div', {class:'journey'}, JR.map(function(j){
+      var fs = list.filter(function(f){ return f.j === j[0]; }), sc = inScope(fs), c = counts(sc);
+      return h('div', {class:'jcol'}, h('h3', {text:j[1]}), h('div', {class:'muted small', text:(c.built||0) + ' of ' + sc.length + ' live'}), fs.length ? fs.map(mini) : h('div', {class:'muted small', text:'Nothing yet'})); }))];
+};
+R.gdec = function(){
+  var list = D.decisions.filter(function(d){ return d.grp === 'growth'; }).sort(function(a,b){ return a.o - b.o; });
+  if (!list.length) return null;
+  return [head('Choices that unblock growth', 'Each answer goes to your outbox first.'), h('div', {class:'panel'}, list.map(decRow))];
+};
+
+/* ---------- work view ---------- */
+function addInstr(){ var t = ui.instr.trim(); if (!t) return toast('Type an instruction first.'); ui.instr = ''; $('instr').value = ''; $('instr').blur(); addJob({key:'do-' + Date.now(), type:/\?$/.test(t) ? 'ask' : 'do', target:'Project', title:t}); }
+R.outbox = function(){
+  var list = drafts(), can = canSend === 'available';
+  var body = h('div', {class:'panel'});
+  list.forEach(function(j){ body.appendChild(h('div', {class:'row'}, h('div', {class:'grow'},
+      h('div', null, tag(TYPE[j.type] || j.type, 'info'), ' ', h('span', {class:'mono muted', text:j.target})),
+      h('div', {class:'t', text:j.title}),
+      h('input', {type:'text', id:'n-' + j.id, value:j.note || '', placeholder:'Add a note for Claude (optional)', 'aria-label':'Note for ' + j.title, style:'margin-top:6px', onchange:function(e){ patch('jobs/' + j.id, {note:e.target.value.trim()}).catch(function(){}); }})),
+    btn('Remove', function(){ dropJob(j.id); }))); });
+  if (!list.length) body.appendChild(h('div', {class:'empty', text:'Empty. Buttons across this page add items here, and nothing reaches Claude until you send.'}));
+  body.appendChild(h('div', {class:'row'}, h('div', {class:'grow'},
+    h('input', {type:'text', id:'instr', value:ui.instr, placeholder:'Type any other instruction or question', 'aria-label':'Other instruction', oninput:function(e){ ui.instr = e.target.value; }, onkeydown:function(e){ if (e.key === 'Enter') addInstr(); }})), btn('Add', addInstr)));
+  var why = can || !list.length ? '' : canSend === 'no_session' ? 'No Claude Code session is listening right now. Open the session that watches this page, or copy the message and paste it there.' : 'Sending from this view is not available. Copy the message and paste it into Claude Code.';
+  return [head('Outbox', 'Collect what you want, check it once, then send it as one ordered list.'), body,
+    h('div', {class:'acts', style:'margin-top:12px'},
+      btn(sending ? 'Sending' : list.length ? 'Send ' + plural(list.length, 'job') + ' to Claude' : 'Send to Claude', send, 'main', {disabled:!list.length || !can || sending}),
+      btn('Copy message', copyBatch, '', {disabled:!list.length}),
+      why && h('span', {class:'muted small', text:why})),
+    h('p', {class:'muted small', style:'margin-top:8px', text:'After sending, type "go" in the Claude Code chat: a click here cannot start code or test work by itself, so jobs wait in Needs you until then. If you use Copy message and paste it there, no "go" is needed. Pushing, deploying, deleting, and any change to GST or CAP-02 bill numbering are always asked separately.'})];
+};
+R.jobs = function(){
+  var lanes = Object.keys(LANE).map(function(k){
+    var list = D.jobs.filter(function(j){ return j.status === k || (k === 'needs-you' && j.status === 'failed'); }).sort(function(a,b){ return (a.updatedAt || '') < (b.updatedAt || '') ? 1 : -1; });
+    var shown = k === 'done' ? list.slice(0, 8) : list;
+    return h('div', {class:'lane'}, h('h3', null, LANE[k], h('span', {class:'muted', text:list.length})),
+      shown.map(function(j){ return h('div', {class:'job'},
+        h('div', null, tag(j.status === 'failed' ? 'Failed' : TYPE[j.type] || j.type, j.status === 'failed' ? 'bad' : 'info'), ' ', h('span', {class:'muted small', text:ago(j.doneAt || j.startedAt || j.sentAt)})),
+        h('div', {class:'t', text:j.title}),
+        j.agent && k === 'running' && h('div', {class:'muted small', text:'Agent: ' + j.agent}),
+        j.result && h('div', {class:'small', text:j.result}),
+        j.commit && h('div', {class:'mono muted', text:j.commit}),
+        j.ask && k === 'needs-you' && [h('div', {class:'small', text:j.ask}),
+          h('input', {type:'text', id:'r-' + j.id, value:ui.reply[j.id] || '', placeholder:'Your reply', 'aria-label':'Reply to ' + j.title, oninput:function(e){ ui.reply[j.id] = e.target.value; }}),
+          btn('Add reply to outbox', function(){ var t = (ui.reply[j.id] || '').trim(); if (!t) return toast('Type a reply first.'); delete ui.reply[j.id]; addJob({key:'re-' + j.id, type:'reply', target:j.id, title:'Reply on "' + j.title + '": ' + t}); })]); }),
+      !shown.length && h('p', {class:'muted small', text:{queued:'Nothing queued.', running:'Claude is idle.', 'needs-you':'Nothing needs you.', done:'No finished jobs yet.'}[k]}),
+      list.length > shown.length && h('p', {class:'muted small', text:'Showing the latest 8 of ' + list.length + '.'})); });
+  return [head('Jobs', 'Claude moves each job as it works, so you never need to ask for a status.'), h('div', {class:'board'}, lanes)];
+};
+R.repo = function(){
+  var m = D.map; if (!m || !m.repo) return null;
+  var r = m.repo, t = m.tests || {};
+  return [head('Where the code is', 'Read from git and the test reports, ' + ago(m.updatedAt) + '.'),
+    h('div', {class:'cols'},
+      h('div', {class:'panel'}, h('dl', {class:'facts', style:'padding:14px'},
+        h('dt', {text:'Branch'}), h('dd', {class:'mono', text:r.branch + ' at ' + r.head}),
+        h('dt', {text:'Last commit'}), h('dd', {text:r.subject || ''}),
+        h('dt', {text:'Not pushed'}), h('dd', null, r.unpushed ? tag(plural(r.unpushed, 'commit'), 'warn') : tag('Nothing', 'ok')),
+        h('dt', {text:'Uncommitted'}), h('dd', null, r.dirtyCount ? [tag(plural(r.dirtyCount, 'file'), 'warn'), h('div', {class:'mono muted', style:'margin-top:4px', text:(r.dirty || []).join(', ')})] : tag('None', 'ok')))),
+      h('div', {class:'panel scroll'}, h('table', null, h('thead', null, h('tr', null, ['Suite','Result','Last run'].map(function(x){ return h('th', {text:x}); }))),
+        h('tbody', null, SUITES.map(function(s){ var x = t[s[0]];
+          return h('tr', null, h('td', {text:s[1]}), h('td', null, !x ? tag('No report yet', 'warn') : x.failed ? tag(x.failed + ' failing of ' + num(x.total), 'bad') : tag(num(x.passed) + ' of ' + num(x.total) + ' passed' + (x.partial ? ', partial run' : ''), x.partial ? 'warn' : 'ok')), h('td', {class:'small muted', text:x ? day(x.at) + ', ' + ago(x.at) : ''})); })))))];
+};
+R.days = function(){
+  if (!D.days.length) return null;
+  return [head('Progress by day', 'One line for each day the map changed.'), h('div', {class:'panel'}, D.days.slice().sort(function(a,b){ return a.id < b.id ? 1 : -1; }).slice(0, 14).map(function(d){ var ok = (d.approved||0) + (d.built||0);
+    return h('div', {class:'row', style:'align-items:center;flex-wrap:nowrap'}, h('span', {style:'width:64px;flex:none', text:day(d.id)}), h('div', {class:'grow'}, meter(d, ok + ' of ' + d.total + ' tested')), h('span', {class:'small muted', text:ok + ' of ' + d.total})); }))];
+};
+
+/* ---------- talk ---------- */
+var talking = false, seen = {};
+function talk(){ return D.talks.find(function(t){ return t.id === ui.talk; }); }
+function fresh(){ return D.talks.filter(function(t){ return t.status !== 'closed' && t.waiting === 'you' && !t.seen; }); }
+function pickTalk(id){ ui.talk = id; ui.sayTarget = ui.sayTitle = ''; render('topics', 'thread', 'say'); }
+function discuss(target, title, text){
+  var old = D.talks.find(function(t){ return t.target === target && t.status !== 'closed'; });
+  ui.talk = old ? old.id : ''; ui.sayTarget = old ? '' : target; ui.sayTitle = old ? '' : title; if (text) ui.say = text;
+  show('talk'); render('topics', 'thread', 'say'); if ($('say')) $('say').focus();
+}
+function inline(s){
+  var out = [], re = /\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https:\/\/[^\s)]+\)|https:\/\/[^\s)]+/g, i = 0, m, x, p;
+  while ((m = re.exec(s))){ x = m[0]; if (m.index > i) out.push(s.slice(i, m.index));
+    if (x[0] === '*') out.push(h('b', null, x.slice(2, -2))); else if (x[0] === '`') out.push(h('code', null, x.slice(1, -1)));
+    else { p = x.match(/^\[([^\]]+)\]\((.+)\)$/) || [0, x, x]; out.push(h('a', {href:p[2], target:'_blank', rel:'noopener'}, p[1])); }
+    i = m.index + x.length; }
+  if (i < s.length) out.push(s.slice(i));
+  return out;
+}
+function md(text){
+  var out = [], para = [], list = null, kind = '';
+  function flush(){ if (para.length) out.push(h('p', null, inline(para.join(' ')))); para = []; }
+  String(text || '').split('\n').forEach(function(line){
+    var b = line.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)$/), t = line.match(/^#{1,4}\s+(.*)$/);
+    if (b){ flush(); var k = b[1] ? 'ol' : 'ul'; if (!list || kind !== k){ kind = k; list = h(k); out.push(list); } list.appendChild(h('li', null, inline(b[2]))); }
+    else if (t){ flush(); list = null; out.push(h('h3', null, inline(t[1]))); }
+    else if (!line.trim()){ flush(); list = null; }
+    else { list = null; para.push(line.trim()); } });
+  flush(); return out;
+}
+function talkText(t, m){
+  var top = 'G-POS talk message [' + m.id + '] in topic [' + t.id + '] "' + t.title + '"' + (t.target ? ', about ' + t.target : '') + '. Answer in the Talk tab of this page, using the gpos-control skill.\n\n';
+  return new Blob([top + m.text]).size > 4000 ? top + 'The message is long. Read it on the page.' : top + m.text;
+}
+async function deliver(t, m){
+  if (!comments || canSend !== 'available'){ toast('Saved, not sent: no Claude Code session is listening.'); return null; }
+  try { return await toClaude(talkText(t, m), $('v-thread'), t.thread); } catch(e){ toast('Saved. ' + whyNot(e)); return null; }
+}
+async function say(){
+  var text = ui.say.trim(), t = talk(), at = now(), stamp = Date.now().toString(36);
+  if (!text) return toast('Type your message first.');
+  if (!db) return toast('Sign in to Claude to save.');
+  if (talking) return;
+  talking = true; render('say');
+  var isNew = !t, m = {id:'M' + stamp, text:text};
+  if (isNew) t = {id:'T' + stamp, title:ui.sayTitle || text.split('\n')[0].slice(0, 90), target:ui.sayTarget};
+  /* Send first: the click that allows sending expires quickly. The message is then saved either way. */
+  var thread = await deliver(t, m), meta = {status:'open', waiting:thread ? 'claude' : 'unsent', seen:true, lastAt:at, updatedAt:at};
+  if (thread) meta.thread = thread;
+  try {
+    if (isNew) await db.doc('talks/' + t.id).set(Object.assign({title:t.title, target:t.target, createdAt:at}, meta)); else await db.doc('talks/' + t.id).update(meta);
+    await db.doc('msgs/' + m.id).set({talk:t.id, by:'you', text:text, at:at, sent:!!thread});
+    ui.say = ui.sayTarget = ui.sayTitle = ''; ui.talk = t.id; if ($('say')) $('say').value = '';
+  } catch(e){ toast('Not saved on the page: ' + ((e && e.message) || 'try again') + '. Your text is still in the box.'); }
+  talking = false; render('topics', 'thread', 'say');
+}
+async function resend(t, m){
+  var thread = await deliver(t, m); if (!thread) return;
+  try { await patch('msgs/' + m.id, {sent:true}); await patch('talks/' + t.id, {waiting:'claude', thread:thread}); } catch(e){}
+}
+R.topics = function(){
+  $('talkgrid').className = 'talk' + (ui.talk || ui.sayTarget ? ' one' : '');
+  var list = D.talks.slice().sort(function(a, b){ return (a.status === 'closed') - (b.status === 'closed') || ((a.lastAt || '') < (b.lastAt || '') ? 1 : -1); });
+  return [h('div', {class:'head', style:'justify-content:space-between'}, h('h2', {text:'Topics'}), btn('New topic', function(){ pickTalk(''); if ($('say')) $('say').focus(); })),
+    h('div', {class:'panel'}, list.map(function(t){
+      var s = t.status === 'closed' ? ['Closed',''] : t.waiting === 'unsent' ? ['Not sent','warn'] : t.waiting === 'claude' ? ['With Claude','info'] : t.seen ? ['Your turn',''] : ['New answer','ok'];
+      return h('button', {class:'topic', type:'button', 'aria-current':String(t.id === ui.talk), onclick:function(){ pickTalk(t.id); }}, h('div', {class:'t', text:t.title}), h('div', {class:'muted small'}, tag(s[0], s[1]), ' ' + ago(t.lastAt))); }),
+      !list.length && h('div', {class:'empty', text:'No topics yet. Ask anything about the project here; the full answer stays with your question.'}))];
+};
+R.thread = function(){
+  var t = talk();
+  if (!t) return [h('div', {class:'acts', style:'margin-bottom:8px'}, ui.sayTarget && btn('All topics', function(){ pickTalk(''); }, 'back')), head(ui.sayTitle || 'New topic', ui.sayTarget ? 'About ' + ui.sayTarget + '.' : 'Ask for an opinion, think something through, or question a plan. The full answer stays here with your message.')];
+  if (ui.tab === 'talk' && t.waiting === 'you' && !t.seen && !seen[t.id + t.lastAt]){ seen[t.id + t.lastAt] = 1; patch('talks/' + t.id, {seen:true}).catch(function(){}); }
+  var list = D.msgs.filter(function(m){ return m.talk === t.id; }).sort(function(a, b){ return a.at < b.at ? -1 : 1; });
+  return [h('div', {class:'acts', style:'margin-bottom:10px'}, btn('All topics', function(){ pickTalk(''); }, 'back'), h('h2', {style:'flex:1 1 200px', text:t.title}), t.target && h('span', {class:'mono muted', text:t.target}),
+      btn(t.status === 'closed' ? 'Reopen' : 'Close topic', function(){ patch('talks/' + t.id, {status:t.status === 'closed' ? 'open' : 'closed'}).catch(function(){}); })),
+    h('div', {class:'panel'}, list.map(function(m){ var you = m.by !== 'claude';
+      return h('div', {class:'msg' + (you ? ' you' : '')}, h('div', {class:'who', text:(you ? 'You' : 'Claude') + ', ' + ago(m.at)}),
+        you ? h('div', {class:'plain', text:m.text}) : h('div', {class:'md'}, md(m.text)),
+        (m.offer || []).length ? h('div', {class:'offers'}, m.offer.map(function(o, i){ return h('div', {class:'row'}, h('div', {class:'grow', text:o.title}), jobButton('Add to outbox', {key:'of-' + m.id + '-' + i, type:o.type, target:o.target || t.target || 'Project', title:o.title})); })) : null,
+        you && m.sent === false && h('div', {class:'acts', style:'margin-top:8px'}, tag('Not sent', 'warn'), btn('Send again', function(){ resend(t, m); }), btn('Copy message', function(){ var x = talkText(t, m); navigator.clipboard.writeText(x).then(function(){ toast('Copied. Paste it into Claude Code.'); }, function(){ openSheet({kind:'copy', text:x}); }); }))); }),
+      !list.length && h('div', {class:'empty', text:'Loading messages.'})),
+    t.waiting === 'claude' && h('p', {class:'muted small', style:'margin-top:8px', text:'With Claude. The answer appears here. If a job is running, it answers after that.'})];
+};
+R.say = function(){
+  var t = talk(); if (t && t.status === 'closed') return h('p', {class:'muted small', text:'This topic is closed. Reopen it to write more.'});
+  return [h('textarea', {id:'say', value:ui.say, placeholder:t ? 'Your reply' : 'Your question or thought', 'aria-label':t ? 'Your reply' : 'Your message', oninput:function(e){ ui.say = e.target.value; }, onkeydown:function(e){ if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) say(); }}),
+    h('div', {class:'acts', style:'margin-top:8px'}, btn(talking ? 'Sending' : 'Send to Claude', say, 'main', {disabled:talking}),
+      h('span', {class:'muted small', text:canSend === 'available' ? 'Goes at once, without the outbox.' : 'No Claude Code session is listening, so this will be saved and you can send it later.'}))];
+};
+
+/* ---------- decisions ---------- */
+var GROUPS = [['owner','Your decisions','These hold up building. The first option is recommended.'], ['growth','Growth choices','Marketplace and marketing. The first option is recommended.']];
+function decRow(d){
+  var key = 'dec-' + d.id, j = jobFor(key), group = jobFor('accept-' + d.grp), pending = j && j.status !== 'done' ? j : null;
+  var viaGroup = !pending && group && ['draft','queued','running'].indexOf(group.status) > -1;
+  return h('div', {class:'row'}, h('div', {class:'grow'},
+    h('div', null, h('span', {class:'mono muted', text:d.id}), ' ', d.blocks && d.status === 'open' && tag('Holds up work', 'bad'), d.status === 'answered' && tag('Answered', 'ok')),
+    h('div', {class:'t', text:d.q}), d.now && h('div', {class:'muted small', text:'Today: ' + d.now}),
+    d.status === 'answered' ? h('div', {class:'small', style:'margin-top:4px', text:'Your answer: ' + d.answer}) :
+    h('div', {class:'acts', style:'margin-top:8px'}, (d.opts || []).map(function(o, i){
+      var on = pending ? pending.pick === i : viaGroup && i === 0;
+      return btn(o + (i === 0 ? ' (recommended)' : ''), function(){ addJob({key:key, pick:i, type:'decide', target:d.id, title:d.id + ': ' + o}); }, 'opt' + (on ? ' picked' : ''), {'aria-pressed':String(!!on)}); }),
+      btn('Discuss', function(){ discuss(d.id, d.id + ': ' + d.q); }),
+      (pending || viaGroup) && h('span', {class:'muted small', text:(pending || group).status === 'draft' ? 'In outbox' : 'Sent'})),
+    h('div', {class:'muted small', style:'margin-top:6px', text:(d.blocksWhat ? 'Holds up ' + d.blocksWhat + '. ' : '') + 'Source: ' + d.src})));
+}
+R.dec = function(){
+  return h('div', {class:'view'}, GROUPS.map(function(g){
+    var list = D.decisions.filter(function(d){ return d.grp === g[0]; }).sort(function(a,b){ return a.o - b.o; });
+    if (!list.length) return null;
+    var free = list.filter(function(d){ return d.status === 'open' && !jobFor('dec-' + d.id); }), ids = free.map(function(d){ return d.id; }).join(', ');
+    return h('div', null, h('div', {class:'head'}, h('h2', {text:g[1]}), h('p', {text:g[2]}), h('span', {style:'flex:1'}),
+        free.length > 1 && jobButton('Accept all recommended', {key:'accept-' + g[0], type:'decide', target:g[1], title:'Accept the recommended answer for ' + ids}, 'main')),
+      h('div', {class:'panel'}, list.map(decRow))); }));
+};
+R.ext = function(){
+  var list = D.decisions.filter(function(d){ return d.who === 'ca'; }).sort(function(a,b){ return a.o - b.o; });
+  if (!list.length) return null;
+  return [head('Waiting on the Chartered Accountant', 'Statutory GST and bill numbering stay locked until these arrive. Claude keeps the current rules and invents nothing.'),
+    h('div', {class:'panel'}, list.map(function(d){ return h('div', {class:'row'}, h('div', {class:'grow'}, h('div', null, h('span', {class:'mono muted', text:d.id}), ' ', d.status === 'answered' && tag('Answered', 'ok')), h('div', {class:'t', text:d.q}), h('div', {class:'muted small', text:'Until then: ' + d.now})),
+      btn('Copy request', function(){ navigator.clipboard.writeText(d.q).then(function(){ toast('Copied. Send it to the CA.'); }, function(){ openSheet({kind:'copy', text:d.q}); }); }),
+      d.status !== 'answered' && jobButton('I have the answer', {key:'dec-' + d.id, type:'decide', target:d.id, title:'Answer received for ' + d.id + ' (details in the note)'})); }))];
+};
+
+/* ---------- quality ---------- */
+R.defects = function(){
+  var sev = ['critical','high','medium','low'], kind = {critical:'bad', high:'bad', medium:'warn', low:''};
+  var open = D.defects.filter(function(d){ return d.stage !== 'closed'; }).sort(function(a,b){ return sev.indexOf(a.severity) - sev.indexOf(b.severity); }), closed = D.defects.length - open.length;
+  return [head('Defects', plural(open.length, 'open defect') + ', ' + closed + ' closed.'),
+    h('div', {class:'panel'}, open.map(function(d){ return h('div', {class:'row'}, h('div', {class:'grow'}, h('div', null, h('span', {class:'mono muted', text:d.id}), ' ', tag(d.severity, kind[d.severity]), d.feature && h('span', {class:'mono muted', text:' ' + d.feature})), h('div', {class:'t', text:d.title}), h('div', {class:'muted small', text:d.repro || ''})),
+        jobButton(d.stage === 'retest' ? 'Retest' : 'Fix this', {key:'def-' + d.id, type:d.stage === 'retest' ? 'verify' : 'fix', target:d.id, title:(d.stage === 'retest' ? 'Retest ' : 'Fix ') + d.id + ': ' + d.title})); }),
+      h('div', {class:'row'}, h('div', {class:'grow', style:'display:flex;flex-direction:column;gap:8px'}, h('h3', {text:'Report a defect'}),
+        h('input', {type:'text', id:'defTitle', value:ui.defTitle, placeholder:'What is wrong', 'aria-label':'What is wrong', oninput:function(e){ ui.defTitle = e.target.value; }}),
+        h('textarea', {id:'defText', value:ui.defText, placeholder:'Which screen, what you did, what you expected', 'aria-label':'Steps and expected result', oninput:function(e){ ui.defText = e.target.value; }}),
+        h('div', null, btn('Add to outbox', function(){ var t = ui.defTitle.trim(); if (!t) return toast('Say what is wrong first.'); var note = ui.defText.trim(); ui.defTitle = ui.defText = ''; $('defTitle').value = $('defText').value = ''; addJob({key:'newdef-' + Date.now(), type:'defect', target:'New defect', title:t, note:note}); })))))];
+};
+R.demo = function(){
+  var list = D.demo.slice().sort(function(a,b){ return a.code < b.code ? -1 : 1; }), ok = list.filter(function(d){ return d.status === 'works'; }).length;
+  return [head('Counter walk-through', ok + ' of ' + list.length + ' steps confirmed by you on the demo shop. "Works" saves at once. "Broken" goes to your outbox.'),
+    h('div', {class:'panel'}, list.map(function(d){ return h('div', {class:'row'}, h('div', {class:'grow'}, h('span', {class:'mono muted', text:d.code}), h('div', {class:'t', text:d.title})),
+      d.status !== 'untested' && tag(d.status === 'works' ? 'Works' : 'Broken', d.status === 'works' ? 'ok' : 'bad'),
+      h('div', {class:'acts'}, d.status !== 'works' && btn('Works', function(){ patch('demo/' + d.id, {status:'works'}).catch(function(){}); }),
+        d.status !== 'broken' && btn('Broken', function(){ patch('demo/' + d.id, {status:'broken'}).then(function(){ addJob({key:'demo-' + d.id, type:'defect', target:d.code, title:'Walk-through step broken: ' + d.title}); }, function(){}); }))); }),
+      !list.length && h('div', {class:'empty', text:'Loading the walk-through.'}))];
+};
+R.risks = function(){
+  var o = ['high','medium','low'];
+  return D.risks.length ? [head('Risks'), h('div', {class:'panel'}, D.risks.slice().sort(function(a,b){ return o.indexOf(a.level) - o.indexOf(b.level); }).map(function(r){ return h('div', {class:'row'}, h('div', {class:'grow'}, h('div', {class:'t', text:r.title}), h('div', {class:'muted small', text:r.mitigation || ''})), tag(r.level, {high:'bad', medium:'warn'}[r.level])); }))] : null;
+};
+
+/* ---------- scope ---------- */
+R.scope = function(){
+  var ms = modules();
+  if (!ms.length) return h('p', {class:'muted', text:'Loading scope.'});
+  var prop = all().filter(function(f){ return f.prop; });
+  return [head('Scope', 'qa-assessment/modules.json is the source. A feature is ticked only when a passing test or QA register proves it. Proposed features count only after you approve them.'),
+    h('div', {class:'panel scroll'}, h('table', null, h('thead', null, h('tr', null, ['Module','Stage','Tested','Proposed','Status'].map(function(x){ return h('th', {text:x}); }))),
+      h('tbody', null, ms.map(function(m){ var fs = featuresOf(m), sc = inScope(fs), c = counts(sc), pr = fs.length - sc.length;
+        return h('tr', null, h('td', null, m.n, m.lock ? h('span', {class:'lock', style:'margin-left:6px', text:'Locked'}) : null), h('td', {class:'mono', text:m.stage}), h('td', {class:'num', text:((c.built||0) + (c.approved||0)) + ' of ' + sc.length}), h('td', {class:'num', text:pr || ''}), h('td', null, tag(m.status, m.status === 'Built' ? 'ok' : m.status === 'Blocked' ? 'bad' : m.status === 'Waiting Owner' ? 'warn' : ''))); })))),
+    prop.length ? h('div', {style:'margin-top:24px'}, head('Proposed by Claude', 'Outside scope. Approve one to add it to the build plan.'),
+      h('div', {class:'panel'}, prop.map(function(f){ return h('div', {class:'row'}, h('span', {class:'tile s-proposed'}, '+'), h('div', {class:'grow'}, h('div', {class:'t', text:f.n}), h('div', {class:'muted small', text:f.mn + (f.p ? '. ' + f.p : '')})),
+        jobButton('Approve into scope', {key:'scope-' + f.id, type:'scope', target:f.id, title:'Add ' + f.id + ' ' + f.n + ' to scope'})); }))) : null];
+};
+function addIdea(){ var t = ui.idea.trim(); if (!t) return toast('Type the idea first.'); ui.idea = ''; $('idea').value = ''; addJob({key:'park-' + Date.now(), type:'park', target:'Parking lot', title:t}); }
+R.parking = function(){
+  return [head('Parking lot', 'Ideas kept for later. Nothing here is built until you approve it.'),
+    h('div', {class:'panel'}, D.parking.map(function(p){ return h('div', {class:'row'}, h('div', {class:'grow'}, h('div', {class:'t', text:p.title}), h('div', {class:'muted small', text:(p.why || '') + (p.src ? ' (' + p.src + ')' : '')})),
+        jobButton('Approve into scope', {key:'scope-' + p.id, type:'scope', target:p.id, title:'Add ' + p.title + ' to scope'})); }),
+      h('div', {class:'row'}, h('div', {class:'grow'}, h('input', {type:'text', id:'idea', value:ui.idea, placeholder:'Park a new idea', 'aria-label':'New idea', oninput:function(e){ ui.idea = e.target.value; }, onkeydown:function(e){ if (e.key === 'Enter') addIdea(); }})), btn('Park it', addIdea)))];
+};
+
+/* ---------- side sheet ---------- */
+var sheet = $('sheet');
+function openSheet(s){ if (!ui.sheet || ui.sheet.id !== s.id) ui.note = ''; ui.sheet = s; drawSheet(); if (!sheet.open) sheet.showModal(); }
+sheet.addEventListener('close', function(){ ui.sheet = null; });
+sheet.addEventListener('click', function(e){ if (e.target === sheet) sheet.close(); });
+function drawSheet(){
+  var s = ui.sheet; if (!s) return;
+  var body = s.kind === 'feature' ? featureSheet(s.id) : s.kind === 'stage' ? stageSheet(s.id) : [h('h2', {text:'Copy this text'}), h('textarea', {readonly:true, value:s.text, style:'min-height:260px', 'aria-label':'Text to copy'})];
+  sheet.replaceChildren(h('div', {class:'sheet'}, h('div', {class:'acts', style:'justify-content:flex-end'}, btn('Close', function(){ sheet.close(); })), body));
+}
+function featureSheet(id){
+  var f = all().find(function(x){ return x.id === id; }); if (!f) return h('p', {text:'This feature is no longer on the map.'});
+  var s = stateOf(f), hist = D.jobs.filter(function(j){ return j.target === f.id && j.status !== 'draft'; }), defs = D.defects.filter(function(d){ return d.feature === f.id && d.stage !== 'closed'; });
+  var why = {approved:'You approved this.', built:'Built and a passing test proves it.', unproven:'Built, but no test has ever run it.', logic:'The logic is written and unit tested, but no screen or API uses it yet.', building:'Part of it is built.', failing:'A check on it is failing.', blocked:'It cannot start until something else is settled.', planned:'Nobody has started it.', proposed:'Claude proposed this. It is outside scope until you approve it.'}[s];
+  var act = {unproven:['verify','Test this','Write and run tests for '], planned:['build','Build this','Build '], building:['build','Finish this','Finish '], failing:['fix','Fix this','Fix '], logic:['build','Wire to a screen','Wire to a screen: '], proposed:['scope','Approve into scope','Add to scope: ']}[s];
+  if (f.lock && act && act[0] !== 'verify') act = null;
+  var pb = PART[f.be] || PART.none, pu = PART[f.ui] || PART.none, pt = TEST[f.t] || TEST.none;
+  return [
+    h('div', null, h('div', {class:'mono muted', text:f.id + ' in ' + f.mn + ', stage ' + f.s}), h('h2', {style:'font-size:21px;margin:4px 0 8px', text:f.n}), h('div', {class:'acts'}, h('span', {class:'tile s-' + s}, STATE[s][0]), h('b', {text:STATE[s][1]})), h('p', {class:'muted', style:'margin-top:6px', text:why})),
+    h('dl', {class:'facts'}, [['Backend', tag(pb[0], pb[1])], ['Screen', tag(pu[0], pu[1])], ['Tests', h('span', null, tag(pt[0], pt[1]), f.ev ? ' ' + f.ev : '')],
+      f.b && ['Waiting for', f.b], f.p && ['Pending', f.p], f.x && ['Next step', f.x], f.ref && ['Reference', h('span', {class:'mono', text:f.ref})], f.lock && ['Owner lock', f.lock + ': only you can unlock this code']].filter(Boolean).map(function(r){ return [h('dt', {text:r[0]}), h('dd', null, r[1])]; })),
+    defs.length ? h('div', null, h('h3', {style:'margin-bottom:6px', text:'Open defects'}), defs.map(function(d){ return h('p', {class:'small', style:'margin-bottom:4px'}, h('span', {class:'mono', text:d.id + ' '}), d.title); })) : null,
+    h('label', {class:'f'}, 'Note or question for Claude', h('textarea', {id:'note', value:ui.note, oninput:function(e){ ui.note = e.target.value; }})),
+    h('div', {class:'acts'}, act && jobButton(act[1], {key:(act[0] === 'scope' ? 'scope-' : 'feat-') + f.id, type:act[0], target:f.id, title:act[2] + f.id + ' ' + f.n}, 'main', function(){ return {note:ui.note.trim()}; }),
+      btn('Discuss', function(){ var t = ui.note.trim(); ui.note = ''; discuss(f.id, f.id + ' ' + f.n, t); })),
+    hist.length ? h('div', null, h('h3', {text:'Past jobs'}), hist.map(function(j){ return h('p', {class:'small', style:'margin-top:6px'}, tag(LANE[j.status] || j.status, j.status === 'done' ? 'ok' : 'info'), ' ' + j.title + (j.result ? '. ' + j.result : '')); })) : null];
+}
+function stageSheet(id){
+  var st = ((D.map && D.map.stages) || []).find(function(x){ return x.id === id; }); if (!st) return h('p', {text:'Unknown stage.'});
+  var gate = D.gates.find(function(g){ return g.stage === id; }), own = inScope(all()).filter(function(f){ return f.s === id; });
+  return [h('div', null, h('div', {class:'mono muted', text:id}), h('h2', {style:'font-size:21px', text:st.n}), h('p', {class:'muted', text:st.g === 'approved' ? 'You approved this stage on ' + day(st.d) + '.' : st.g === 'waiting' ? 'Built and tested. It needs your approval to close.' : 'Not ready for approval yet.'})),
+    gate && h('div', null, h('h3', {style:'margin-bottom:6px', text:'Evidence'}), (gate.checks || []).map(function(c){ return h('p', {class:'small', style:'margin-bottom:4px'}, tag(c.ok ? 'Yes' : 'Open', c.ok ? 'ok' : 'warn'), ' ' + c.t); }), gate.note && h('p', {class:'muted small', style:'margin-top:8px', text:gate.note})),
+    st.g === 'waiting' && h('div', {class:'acts'}, jobButton('Approve ' + id, {key:'gate-' + id, type:'approve', target:id, title:'I approve ' + id + ' ' + st.n}, 'main')),
+    own.length ? h('div', null, h('h3', {style:'margin-bottom:8px', text:'Features in this stage'}), own.map(mini)) : null];
+}
+
+/* ---------- rendering ---------- */
+var SECTIONS = Object.keys(R), dirty = {};
+/* Never rebuild a section while the person is typing in it: redraw it when focus leaves. */
+function typing(root){ var a = document.activeElement; return a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); }
+function render(){
+  (arguments.length ? [].slice.call(arguments) : SECTIONS).forEach(function(k){ var el = $('v-' + k); if (!el) return;
+    if (typing(el)){ dirty[k] = 1; return; }
+    delete dirty[k]; var made; try { made = R[k](); } catch(e){ made = h('p', {class:'notice', text:'This part could not be drawn: ' + e.message}); } el.replaceChildren(); add(el, made); });
+  var n = drafts().length, need = openDec().filter(function(d){ return d.blocks; }).length, run = D.jobs.filter(function(j){ return j.status === 'running' || j.status === 'queued'; }).length;
+  $('outbtn').textContent = n ? 'Outbox: ' + n + ' to send' : 'Outbox'; $('outbtn').className = 'outbtn' + (n ? ' has' : '');
+  $('checked').textContent = D.map ? 'Repo checked ' + ago(D.map.updatedAt) : '';
+  TABS.forEach(function(t){ var b = document.querySelector('#nav [data-t="' + t[0] + '"]'), x = {work:run, talk:fresh().length, decisions:need}[t[0]]; b.textContent = t[1] + (x ? ' (' + x + ')' : ''); });
+  if (sheet.open && !typing(sheet)) drawSheet();
+}
+document.addEventListener('focusout', function(){ setTimeout(function(){ var k = Object.keys(dirty); if (k.length) render.apply(null, k); }, 0); });
+var queued = false;
+function soon(){ if (queued) return; queued = true; requestAnimationFrame(function(){ queued = false; render(); }); }
+function show(name, quiet){
+  if (!TABS.some(function(t){ return t[0] === name; })) name = 'map';
+  ui.tab = name;
+  document.querySelectorAll('[data-view]').forEach(function(v){ v.hidden = v.getAttribute('data-view') !== name; });
+  document.querySelectorAll('#nav button').forEach(function(b){ b.setAttribute('aria-selected', String(b.getAttribute('data-t') === name)); });
+  if (sheet.open) sheet.close();
+  if (!quiet){ try { history.replaceState(null, '', '#' + name); } catch(e){} window.scrollTo(0, 0); }
+  if (name === 'work' || name === 'talk') checkSend();
+}
+add($('nav'), TABS.map(function(t){ return h('button', {type:'button', role:'tab', 'data-t':t[0], text:t[1], onclick:function(){ show(t[0]); }}); }));
+$('outbtn').addEventListener('click', function(){ show('work'); });
+window.addEventListener('hashchange', function(){ show(location.hash.slice(1), true); });
+
+/* ---------- start ---------- */
+function banner(t){ $('banner').replaceChildren(); if (t) $('banner').appendChild(h('p', {class:'notice', style:'margin-bottom:18px', text:t})); }
+async function claudeUse(name){ try { return await window.claude.use(name); } catch(e){ return null; } }
+async function start(saved){
+  Object.assign(ui, saved || {}); var keep = ui.sheet; ui.sheet = null;
+  show(location.hash.slice(1) || ui.tab, true); render();
+  claudeUse('comments').then(function(c){ comments = c; if (c) checkSend(); });
+  db = await claudeUse('db');
+  if (!db) return banner('Saved data is not available in this view. Open the page on claude.ai while signed in.');
+  var timer = setTimeout(function(){ banner('The project data is slow to load. It will appear here when it arrives.'); }, 10000);
+  function err(){ clearTimeout(timer); banner('Part of the project data could not be read. Reload the page.'); }
+  function got(){ clearTimeout(timer); banner(''); soon(); }
+  ['modules','jobs','decisions','defects','demo','risks','gates','days','talks','msgs','parking'].forEach(function(c){
+    db.collection(c).onSnapshot(function(s){ D[c] = s.docs.map(function(d){ return Object.assign({}, d.data(), {id:d.id}); }); got(); if (c === 'modules' && keep){ var k = keep; keep = null; openSheet(k); } }, err); });
+  db.doc('meta/map').onSnapshot(function(s){ D.map = s.exists ? s.data() : null; got(); }, err);
+}
+var hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(function(){ return ui; });
+if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+setInterval(function(){ if (D.map) $('checked').textContent = 'Repo checked ' + ago(D.map.updatedAt); }, 60000);
+})();
+</script>
+</body>
+</html>

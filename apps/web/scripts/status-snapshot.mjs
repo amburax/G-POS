@@ -10,8 +10,14 @@
  * Test results come from the JSON reporters configured in the three vitest configs and in
  * playwright.config.ts (`.status/reports/<suite>.json`). A run of a few files overwrites the
  * report too, so a run with clearly fewer files than the largest run seen is marked `partial`.
+ *
+ * It also writes the G-POS control page's database documents (`.status/control/docs/`) from
+ * qa-assessment/modules.json and control-data.json. `--plan` prints only the documents that changed
+ * since the last push, as the files array of one db_write_files call; `--ack path=version ...`
+ * records the versions that call returned, so unchanged documents are never sent again.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,13 +29,18 @@ const REPORTS = path.join(OUT_DIR, "reports");
 const REGISTRY = path.join(ROOT, "qa-assessment", "modules.json");
 const quiet = process.argv.includes("--quiet");
 
-function git(args) {
+function git(args, { raw = false } = {}) {
   try {
-    return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+    const out = execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 });
+    // Porcelain output starts with a status column that may be a space: trimming it would shift the path.
+    return raw ? out.trimEnd() : out.trim();
   } catch {
     return null;
   }
 }
+
+/** Proposed features (prop) are outside scope until the Owner approves them, so they never count. */
+const inScope = (tasks) => (tasks ?? []).filter((t) => !t.prop);
 
 function readJson(file) {
   try {
@@ -40,7 +51,7 @@ function readJson(file) {
 }
 
 function gitState() {
-  const dirty = (git(["status", "--porcelain"]) ?? "")
+  const dirty = (git(["status", "--porcelain"], { raw: true }) ?? "")
     .split("\n")
     .filter(Boolean)
     .map((l) => l.slice(3));
@@ -119,7 +130,7 @@ function modules() {
   if (!reg || !Array.isArray(reg.modules)) return { registry: null, list: [], defectsOpen: 0, tasksDone: 0, tasksTotal: 0 };
   const open = (d) => !["Fixed", "Verified", "Closed"].includes(d.status);
   const list = reg.modules.map((m) => {
-    const tasks = m.tasks ?? [];
+    const tasks = inScope(m.tasks);
     return {
       id: m.id,
       name: m.name,
@@ -171,7 +182,7 @@ function writeSyncDocs(status) {
   const reg = readJson(REGISTRY);
   const open = (d) => !["Fixed", "Verified", "Closed"].includes(d.status);
   for (const m of reg?.modules ?? []) {
-    const tasks = m.tasks ?? [];
+    const tasks = inScope(m.tasks);
     const doc = {
       name: m.name,
       status: m.status,
@@ -189,7 +200,119 @@ function writeSyncDocs(status) {
   }
 }
 
+/* ---------- G-POS control page (artifact cf. CLAUDE.md "Control center") ---------- */
+
+const CONTROL = path.join(OUT_DIR, "control");
+const CONTROL_DOCS = path.join(CONTROL, "docs");
+const PUSHED = path.join(CONTROL, "pushed.json");
+const CONTROL_DATA = path.join(ROOT, "qa-assessment", "control-data.json");
+/** Collections the page itself writes after the first seed: never overwritten by a sync. */
+const SEED_ONLY = new Set(["demo"]);
+
+/** The page's feature state, from evidence. Keep in step with stateOf() in qa-assessment/control/index.html. */
+export function stateOf(f) {
+  if (f.prop) return "proposed";
+  if (f.g === "approved") return "approved";
+  if (f.t === "failed") return "failing";
+  if (f.be === "na" && f.ui === "na") return f.t === "passed" ? "built" : f.b ? "blocked" : "planned";
+  const started = [f.be, f.ui].some((v) => v === "done" || v === "part");
+  if (!started) return f.b ? "blocked" : "planned";
+  if (f.lib) return "logic";
+  if (f.be === "part" || f.ui === "part") return "building";
+  return f.t === "passed" ? "built" : "unproven";
+}
+
+function localDay(d = new Date()) {
+  return d.toLocaleDateString("en-CA");
+}
+
+/** One plain object per database document, keyed "collection/id". */
+function controlDocs(status) {
+  const reg = readJson(REGISTRY);
+  const data = readJson(CONTROL_DATA) ?? {};
+  const docs = {};
+  const counts = { total: 0 };
+  const keep = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+  (reg?.modules ?? []).forEach((m, order) => {
+    const f = {};
+    (m.tasks ?? []).forEach((t, o) => {
+      if (!t.id) return;
+      const feat = keep({
+        n: t.t, o, be: t.be ?? "none", ui: t.ui ?? "none", t: t.test ?? "none", done: !!t.done, ref: t.ref,
+        ev: t.ev, b: t.b, p: t.p, x: t.x, s: t.s, j: t.j, ch: t.ch, step: t.step, lib: t.lib, prop: t.prop,
+      });
+      f[t.id] = feat;
+      if (!t.prop) {
+        const s = stateOf(feat);
+        counts[s] = (counts[s] ?? 0) + 1;
+        counts.total += 1;
+      }
+    });
+    docs[`modules/${m.id}`] = keep({ n: m.name, order, grp: m.grp, stage: m.stage, status: m.status, lock: m.locked, src: m.source ?? [], blockers: m.blockers ?? [], f });
+    for (const d of m.defects ?? []) {
+      docs[`defects/${d.id}`] = keep({
+        title: d.title, severity: d.severity ?? "medium", repro: d.repro, module: m.id, feature: d.feature,
+        stage: ["Fixed", "Verified", "Closed"].includes(d.status) ? "closed" : d.status === "Retest" ? "retest" : "open",
+      });
+    }
+  });
+  for (const key of ["decisions", "risks", "gates", "parking"]) {
+    for (const row of data[key] ?? []) {
+      const { id, ...rest } = row;
+      docs[`${key}/${id}`] = rest;
+    }
+  }
+  for (const row of data.demo ?? []) docs[`demo/${row.id}`] = { code: row.code, title: row.title, status: "untested" };
+  docs[`days/${localDay()}`] = counts;
+  docs["meta/map"] = {
+    repo: status.git,
+    tests: status.tests,
+    stages: data.stages ?? [],
+    suggest: data.suggest ?? [],
+    updatedAt: status.at,
+  };
+  return docs;
+}
+
+const hash = (doc) => createHash("sha1").update(JSON.stringify(doc)).digest("hex");
+
+/** Writes each document to its own file and a plan of the ones that changed since the last push. */
+function writeControl(status) {
+  const docs = controlDocs(status);
+  fs.rmSync(CONTROL_DOCS, { recursive: true, force: true });
+  const pushed = readJson(PUSHED) ?? {};
+  const plan = [];
+  for (const [key, doc] of Object.entries(docs)) {
+    const file = path.join(CONTROL_DOCS, `${key}.json`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(doc));
+    const was = pushed[key];
+    if (SEED_ONLY.has(key.split("/")[0]) ? !was : was?.h !== hash(doc)) {
+      plan.push(was?.v ? { op: "set", path: key, file_path: file, ifVersion: was.v } : { op: "set", path: key, file_path: file });
+    }
+  }
+  fs.writeFileSync(path.join(CONTROL, "plan.json"), JSON.stringify(plan));
+  return plan;
+}
+
+/** `--ack collection/id=version ...` records what db_write_files stored, so the next plan skips it. */
+function ack(pairs) {
+  const pushed = readJson(PUSHED) ?? {};
+  for (const pair of pairs) {
+    const [key, v] = pair.split("=");
+    const doc = readJson(path.join(CONTROL_DOCS, `${key}.json`));
+    if (!key || !doc || !Number(v)) continue;
+    pushed[key] = { v: Number(v), h: hash(doc) };
+  }
+  fs.mkdirSync(CONTROL, { recursive: true });
+  fs.writeFileSync(PUSHED, JSON.stringify(pushed, null, 1));
+}
+
 try {
+  if (process.argv.includes("--ack")) {
+    ack(process.argv.slice(process.argv.indexOf("--ack") + 1));
+    process.exit(0);
+  }
   fs.mkdirSync(REPORTS, { recursive: true });
   const historyFile = path.join(OUT_DIR, "history.json");
   const history = readJson(historyFile) ?? {};
@@ -202,6 +325,9 @@ try {
   fs.writeFileSync(historyFile, JSON.stringify(history));
   fs.writeFileSync(path.join(OUT_DIR, "status.json"), JSON.stringify(status, null, 1));
   writeSyncDocs(status);
+  const plan = writeControl(status);
+  // `--plan` prints the files array for one db_write_files call (only the documents that changed).
+  if (process.argv.includes("--plan")) console.log(JSON.stringify(plan));
   if (!quiet) {
     const t = status.tests;
     const line = (n) => (t[n] ? `${n} ${t[n].passed}/${t[n].total}${t[n].partial ? " (partial)" : ""}` : `${n} -`);

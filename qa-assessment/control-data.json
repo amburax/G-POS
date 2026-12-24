@@ -1,0 +1,70 @@
+{
+  "about": "Owner-facing data for the G-POS control page that is not per feature: release stages, Owner decisions, risks, the demo walk-through, stage evidence, Do-next suggestions and the parking lot. Features, defects and module progress come from modules.json. apps/web/scripts/status-snapshot.mjs turns both files into the page's database documents under apps/web/.status/control/docs. When a decision is answered or a suggestion is done, change it here too, so the next sync does not undo it.",
+  "stages": [
+    { "id": "P1", "n": "Counter billing", "g": "none", "d": "" },
+    { "id": "P2", "n": "Stock and buying", "g": "none", "d": "" },
+    { "id": "P3", "n": "Customers and credit", "g": "none", "d": "" },
+    { "id": "P4", "n": "Compliance", "g": "none", "d": "" },
+    { "id": "P5", "n": "Pilot release", "g": "none", "d": "" },
+    { "id": "P6", "n": "Grow online", "g": "none", "d": "" }
+  ],
+  "suggest": [
+    { "id": "sg1", "type": "verify", "target": "DUK-06, PLT-06", "title": "Run the full Playwright suite on dev", "why": "The last full run had 4 failures before the selector fixes, and it has not run since. It is the largest unproven gap and it gates the pilot." },
+    { "id": "sg2", "type": "verify", "target": "MKT-01..04", "title": "Write integration tests for the Flipkart connector", "why": "Connect, listings, stock push and order pull are built with a screen, but no test has ever run them." },
+    { "id": "sg3", "type": "fix", "target": "KHT-07", "title": "Read the customer due from the Khata ledger", "why": "Dues are worked out from sales minus payments, so a customer can be shown the wrong balance." }
+  ],
+  "decisions": [
+    { "id": "D-01", "grp": "owner", "o": 1, "status": "open", "blocks": true, "blocksWhat": "OFF-02, OFF-03", "q": "Build the offline checkout queue now?", "opts": ["Build it now, before the pilot", "After the pilot", "Not needed for our shops"], "now": "If the internet drops, the counter cannot finish a bill. Only the catalogue works offline.", "src": "BLK-UI-01, FR-OFF-01..02" },
+    { "id": "D-02", "grp": "growth", "o": 2, "status": "open", "blocks": true, "blocksWhat": "MKT-06", "q": "When does a Flipkart order become a sale in G-POS?", "opts": ["When it is dispatched", "When it is delivered", "Keep marketplace orders apart from sales"], "now": "Orders are pulled in but never become sales, so sales reports and GST totals miss them.", "src": "KI-3" },
+    { "id": "D-03", "grp": "growth", "o": 3, "status": "open", "blocks": true, "blocksWhat": "MKT-05", "q": "May Claude route Flipkart webhook stock changes through the stock ledger?", "opts": ["Yes, fix it now", "Wait"], "now": "The webhook subtracts stock directly. Stock movements and the audit trail miss it, and counter and online stock can drift apart.", "src": "INV-RACE-01" },
+    { "id": "D-04", "grp": "growth", "o": 4, "status": "open", "blocks": false, "q": "Which marketplace comes after Flipkart?", "opts": ["Meesho (zero commission, strong in apparel)", "Amazon", "Own web store on Shopify", "ONDC"], "now": "Only message formats exist for Amazon, Meesho and Shopify. Nothing calls their APIs.", "src": "multiEcommerce.ts" },
+    { "id": "D-05", "grp": "growth", "o": 5, "status": "open", "blocks": true, "blocksWhat": "MKG-02, MKG-03", "q": "How should G-POS send WhatsApp messages?", "opts": ["Tap-to-send links now, the Meta Business API when broadcasts start", "Meta WhatsApp Business API from the start (paid, automatic)", "Tap-to-send links only (free, manual)"], "now": "Receipts use a tap-to-send link. Broadcasts and Khata reminders only build the message; nothing sends.", "src": "whatsappBroadcast.ts, WhatsAppReceiptButton.tsx" },
+    { "id": "D-06", "grp": "growth", "o": 6, "status": "open", "blocks": false, "q": "Add Online marketing to the build plan?", "opts": ["Yes: wire the ten tested pieces to screens first", "Yes: wire them and build the four proposed pieces", "Not now"], "now": "Ten marketing pieces exist as tested logic with no screen. Four more are proposed and outside scope until you approve them.", "src": "Code survey 2026-12-24" },
+    { "id": "D-08", "grp": "external", "who": "ca", "o": 8, "status": "open", "blocks": true, "blocksWhat": "GST-02, GST-03, GST-04", "q": "Chartered Accountant to certify the GST maths: apparel slabs, backward tax extraction and Rule 46(b).", "now": "GST code is locked. Bills use the current rules.", "src": "BLK-GST-01, TSK-018" },
+    { "id": "D-09", "grp": "external", "who": "ca", "o": 9, "status": "open", "blocks": true, "blocksWhat": "BSQ-01, BSQ-02", "q": "Chartered Accountant and Owner to approve the CAP-02 bill numbering design.", "now": "Bills keep the store-wide sequence lock, which is slow when many counters bill at once.", "src": "TSK-013B, BLK-002" }
+  ],
+  "risks": [
+    { "id": "R1", "level": "high", "title": "No production release until GST is certified, CAP-02 is approved and you sign off", "mitigation": "BLK-GST-01, BLK-002, BLK-PROD-01. Nothing deploys; work runs on synthetic data only." },
+    { "id": "R2", "level": "high", "title": "Online and counter stock can drift and oversell", "mitigation": "The Flipkart webhook bypasses the stock ledger (INV-RACE-01). Decision D-03 unblocks the fix." },
+    { "id": "R3", "level": "high", "title": "Bills are lost when the internet drops at the counter", "mitigation": "Offline queue not built (BLK-UI-01). Decision D-01." },
+    { "id": "R4", "level": "high", "title": "No database restore has ever been rehearsed", "mitigation": "BLK-DR-01: write the runbook and run one drill before the pilot." },
+    { "id": "R5", "level": "medium", "title": "WhatsApp broadcasts need customer consent", "mitigation": "Meta policy and the DPDP Act. Proposed MKG-11 records opt-in and opt-out before any broadcast." },
+    { "id": "R6", "level": "low", "title": "Old copies of the repo on disk could be edited by mistake", "mitigation": "Work only in D:/AMBURAX-CURRENT-WORKING-PROJECTS/G-POS on branch dev." }
+  ],
+  "demo": [
+    { "id": "C01", "code": "C01", "title": "Log in as the demo owner and open the POS" },
+    { "id": "C02", "code": "C02", "title": "Scan a barcode and bill it with the keyboard only" },
+    { "id": "C03", "code": "C03", "title": "Pay one bill with cash and UPI together" },
+    { "id": "C04", "code": "C04", "title": "Make a pure Udhar sale for a verified customer" },
+    { "id": "C05", "code": "C05", "title": "Hold a cart, bill another customer, then recall it" },
+    { "id": "C06", "code": "C06", "title": "Return a line with the manager PIN" },
+    { "id": "C07", "code": "C07", "title": "Exchange an item and settle the difference" },
+    { "id": "C08", "code": "C08", "title": "Close the shift and read the Z-report" },
+    { "id": "C09", "code": "C09", "title": "Add a garment with the 5-step wizard and print its barcode" },
+    { "id": "C10", "code": "C10", "title": "Receive stock and open its stock movements" },
+    { "id": "C11", "code": "C11", "title": "Collect a Khata payment" },
+    { "id": "C12", "code": "C12", "title": "See loyalty points earned on a bill" },
+    { "id": "C13", "code": "C13", "title": "Share a receipt on WhatsApp" },
+    { "id": "C14", "code": "C14", "title": "Open Commerce and see the Flipkart listings" }
+  ],
+  "gates": [
+    { "id": "P4", "stage": "P4", "checks": [
+      { "t": "Chartered Accountant has certified the GST maths", "ok": false },
+      { "t": "CAP-02 bill numbering design approved", "ok": false },
+      { "t": "Restore drill done and audit tables protected", "ok": false }
+    ], "note": "Statutory GST and CAP-02 code stay locked by the Owner guard until you unlock them." },
+    { "id": "P5", "stage": "P5", "checks": [
+      { "t": "Unit, component and integration suites green", "ok": true },
+      { "t": "Production build passes", "ok": true },
+      { "t": "Full Playwright suite green", "ok": false },
+      { "t": "Checkout p95 under 350 ms over a remote database", "ok": false },
+      { "t": "Prisma singleton in production", "ok": false },
+      { "t": "Offline checkout queue decided", "ok": false }
+    ], "note": "Pilot release also needs stage P4 closed." }
+  ],
+  "parking": [
+    { "id": "PK-01", "title": "Instagram shop catalogue sync", "why": "Garment buyers browse on Instagram. Needs a Meta catalogue feed.", "src": "Claude, 2026-12-24" },
+    { "id": "PK-02", "title": "Google Business Profile: stock and offers on Maps", "why": "Local shoppers search on Maps before visiting.", "src": "Claude, 2026-12-24" },
+    { "id": "PK-03", "title": "SMS fallback for customers without WhatsApp", "why": "Some Khata customers use basic phones.", "src": "Claude, 2026-12-24" }
+  ]
+}
