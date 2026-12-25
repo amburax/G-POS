@@ -66,9 +66,9 @@
       { "t": "Unit, component and integration suites green", "ok": true },
       { "t": "Production build passes", "ok": true },
       { "t": "Full Playwright suite green", "ok": true },
-      { "t": "Checkout p95 under 350 ms over a remote database", "ok": false },
+      { "t": "Checkout p95 under 350 ms over a remote database (local estimate: 190 ms at 2 ms, 1,056 ms at 35 ms; needs the database in the same region and a staging run)", "ok": false },
       { "t": "Prisma singleton in production", "ok": true },
-      { "t": "Offline checkout queue decided", "ok": true }
+      { "t": "Offline checkout queue built and tested (unit, component, integration, e2e)", "ok": true }
     ], "note": "Pilot release also needs stage P4 closed." }
   ],
   "parking": [
