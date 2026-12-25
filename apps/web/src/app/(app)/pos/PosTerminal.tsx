@@ -80,6 +80,9 @@ import { apiRequest } from "@/client/platform/apiClient";
 import { classifyScan } from "@/client/pos/scanResult";
 import type { ScannedItem } from "@/client/pos/types";
 import { OfflineIndicatorPill } from "@/client/pos/OfflineIndicatorPill";
+import { offlineEligibility, type OfflineSaleRequest, type QueuedBill } from "@/client/pos/offlineQueue";
+import { queueOfflineBill, useOfflineQueue } from "@/client/pos/useOfflineQueue";
+import { OfflineSlipCard } from "@/client/pos/OfflineSlip";
 import { evaluatePromotions } from "@/server/promotions/promotionEngine";
 import { useActivePromotions } from "@/server/promotions/promotionsStore";
 import { isSoundEnabled, playPosBeep, setSoundEnabled } from "@/client/pos/posSound";
@@ -422,6 +425,9 @@ export function PosTerminal(props: {
     currentPriceMinor: number;
   } | null>(null);
   const [completed, setCompleted] = useState<CompletedSale | null>(null);
+  // A bill kept on this device because the till was offline (OFF-02). Shown as an offline slip.
+  const [offlineQueued, setOfflineQueued] = useState<QueuedBill | null>(null);
+  const offlineQueue = useOfflineQueue();
   const [lastCompletedReceipt, setLastCompletedReceipt] = useState<SaleReceipt | null>(null);
   // Customer loyalty points state
   const [customerLoyalty, setCustomerLoyalty] = useState<{
@@ -1245,10 +1251,7 @@ export function PosTerminal(props: {
               }))
           : null;
 
-      const res = await fetch("/api/v1/sales", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      const saleBody: OfflineSaleRequest = {
           idempotencyKey: idempotencyKey.current,
           lines: cart.map((l) => ({
             variantId: l.variantId,
@@ -1286,8 +1289,70 @@ export function PosTerminal(props: {
                     reference: reference.trim() ? reference.trim() : undefined,
                   },
                 }),
-        }),
+      };
+
+      /*
+        Offline queue (OFF-02, D-01). With no network, a cash or UPI-with-reference bill is kept on
+        this device under the same idempotency key and replayed later; the cashier gets an offline
+        slip, never a bill number. Udhar, card, a PIN-approved discount and loyalty points need the
+        server and are refused here with the reason.
+      */
+      const offlineCheck = offlineEligibility(saleBody, {
+        liveBalanceTenders: redeemedPoints > 0 ? ["loyalty points"] : [],
       });
+      const keepOffline = async (): Promise<boolean> => {
+        try {
+          const queued = await queueOfflineBill(saleBody, {
+            storeName: props.storeName,
+            storeCode: props.storeCode,
+            cashierName: props.cashierName,
+            customerName: customer?.name ?? null,
+            lines: cart.map((l) => ({
+              name: `${l.productName}${[l.size, l.colour].filter(Boolean).length ? ` (${[l.size, l.colour].filter(Boolean).join(" / ")})` : ""}`,
+              quantity: l.quantity,
+              unitPriceMinor: l.unitPriceMinor,
+              lineTotalMinor: l.unitPriceMinor * l.quantity,
+            })),
+            subtotalMinor: totals.subtotalMinor,
+            taxMinor: totals.taxMinor,
+            discountMinor: totals.discountMinor,
+            totalMinor: totals.totalMinor,
+            payments: (saleBody.payments ?? [{ method: saleBody.payment?.method ?? "CASH", amountMinor: totals.totalMinor, reference: saleBody.payment?.reference }]).map((p) => ({
+              method: p.method === "UPI" ? ("UPI" as const) : ("CASH" as const),
+              amountMinor: p.amountMinor ?? totals.totalMinor,
+              reference: p.reference ?? null,
+            })),
+          });
+          setOfflineQueued(queued);
+          playPosBeep("success");
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        if (!offlineCheck.ok) {
+          setSaleError(offlineCheck.reason);
+          return;
+        }
+        if (await keepOffline()) return;
+        setSaleError("This bill couldn't be saved on the till, so nothing was recorded. Try again when the internet is back.");
+        return;
+      }
+
+      let res: Response;
+      try {
+        res = await fetch("/api/v1/sales", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(saleBody),
+        });
+      } catch (networkError) {
+        // No answer. Queueing is safe whatever happened: the replay sends the same key, so it either
+        // creates the sale or gets back the one that already landed.
+        if (offlineCheck.ok && (await keepOffline())) return;
+        throw networkError;
+      }
       const data = await res.json();
 
       if (!res.ok) {
@@ -1403,6 +1468,19 @@ export function PosTerminal(props: {
 
   return (
     <>
+      {offlineQueued && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4 print:hidden">
+          <div role="dialog" aria-modal="true" aria-label="Bill saved offline" className="w-full max-w-md rounded-2xl bg-slate-50 p-5 shadow-2xl">
+            <OfflineSlipCard
+              bill={offlineQueued}
+              onNewBill={() => {
+                setOfflineQueued(null);
+                startNewSale();
+              }}
+            />
+          </div>
+        </div>
+      )}
       {completed && (
         <SaleSuccess
           sale={completed}
@@ -2800,6 +2878,13 @@ export function PosTerminal(props: {
                   Update
                 </button>
               </div>
+            )}
+
+            {!offlineQueue.online && (
+              <p role="status" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                Offline. Cash, or UPI with its reference, is kept on this till and sent when the internet
+                returns. Udhar, card, loyalty points and PIN-approved discounts need the internet.
+              </p>
             )}
 
             {saleError && (

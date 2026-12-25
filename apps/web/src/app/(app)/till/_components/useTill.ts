@@ -123,8 +123,19 @@ export function useTill(currentUserId: string, gstRegistered: boolean, slipConte
   const [method, setMethod] = useState<PaymentMethod>("CASH");
   const [reference, setReference] = useState("");
   const [priceChange, setPriceChange] = useState<PriceChange | null>(null);
-  /** Why payment was refused while offline (card, UPI without a reference). Null otherwise. */
-  const [offlineBlock, setOfflineBlock] = useState<string | null>(null);
+  /**
+   * Why payment was refused while offline (card, UPI without a reference), for the method and
+   * reference it was refused with. Changing either answers it, so it is derived away below.
+   */
+  const [offlineRefusal, setOfflineRefusal] = useState<{
+    reason: string;
+    method: PaymentMethod;
+    reference: string;
+  } | null>(null);
+  const offlineBlock =
+    offlineRefusal && offlineRefusal.method === method && offlineRefusal.reference === reference
+      ? offlineRefusal.reason
+      : null;
 
   /**
    * The request as it was at the moment the operator committed.
@@ -308,11 +319,11 @@ export function useTill(currentUserId: string, gstRegistered: boolean, slipConte
     if (browserOffline()) {
       const eligible = offlineEligibility(request);
       if (!eligible.ok) {
-        setOfflineBlock(eligible.reason);
+        setOfflineRefusal({ reason: eligible.reason, method, reference });
         return;
       }
     }
-    setOfflineBlock(null);
+    setOfflineRefusal(null);
     submission.current = request;
     committedLines.current = bill.lines;
     slip.current = {
@@ -420,11 +431,6 @@ export function useTill(currentUserId: string, gstRegistered: boolean, slipConte
     };
   }, [inFlightAttempt]);
 
-  // A changed method or reference answers the offline refusal; the live check takes over.
-  useEffect(() => {
-    setOfflineBlock(null);
-  }, [method, reference]);
-
   const unresolvedAttempt = completion.phase === "unresolved" ? completion.attempt : 0;
 
   useEffect(() => {
@@ -449,7 +455,7 @@ export function useTill(currentUserId: string, gstRegistered: boolean, slipConte
   const startNewBill = useCallback(() => {
     submission.current = null;
     slip.current = null;
-    setOfflineBlock(null);
+    setOfflineRefusal(null);
     dispatchCompletion({ type: "reset" });
     dispatchBill({ type: "cleared", idempotencyKey: newIdempotencyKey() });
     setScan(null);
