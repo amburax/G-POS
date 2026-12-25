@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/identity/audit";
 import { encryptSecret, decryptSecret, EncryptionNotConfiguredError } from "./crypto";
+import { applyChannelOrderEvent, flipkartApiBase, getFlipkartAccessToken, logChannelOrderResult, parseFlipkartShipment, type ChannelOrderEvent } from "./channelOrders";
 import type { CommerceChannel, ChannelListing, CommerceSyncLog, ChannelListingStatus } from "@prisma/client";
 
 /**
@@ -354,16 +355,26 @@ export async function syncFlipkartInventory(params: {
 }
 
 /**
- * Inbound Orders Synchronization from Flipkart
- *
- * Simulates / ingests Flipkart marketplace sales orders into canonical Order model
- * with orderSource: "FLIPKART". Creates customer snapshot and canonical order items.
+ * Inbound orders from Flipkart (MKT-04), read from the Seller API's Shipments v3 search:
+ * shipments not yet dispatched are received (stock reserved), dispatched ones become sales (owner
+ * D-02) and cancelled ones release their reservation, all through channelOrders.ts. Safe to run
+ * again and again: an order already in the state Flipkart reports changes nothing.
+ * Only the first page of each search is read (unverified against the live API's paging).
  */
+const SHIPMENT_FILTERS: { type: string; states: string[]; event: ChannelOrderEvent }[] = [
+  { type: "preDispatch", states: ["APPROVED", "PACKING_IN_PROGRESS", "PACKED", "FORM_FAILED", "READY_TO_DISPATCH"], event: "created" },
+  { type: "postDispatch", states: ["SHIPPED", "DELIVERED"], event: "dispatched" },
+  { type: "cancelled", states: ["CANCELLED"], event: "cancelled" },
+];
+
 export async function pullFlipkartOrders(params: {
   tenantId: string;
   channelId: string;
   actorUserId: string;
-}): Promise<{ status: "ok"; ordersCount: number } | { status: "error"; reason: string }> {
+}): Promise<
+  | { status: "ok"; ordersCount: number; dispatched: number; cancelled: number; failed: number }
+  | { status: "error"; reason: string }
+> {
   const channel = await db.commerceChannel.findUnique({
     where: { id: params.channelId },
   });
@@ -371,133 +382,52 @@ export async function pullFlipkartOrders(params: {
     return { status: "error", reason: "Channel not found." };
   }
 
-  const listings = await db.channelListing.findMany({
-    where: { channelId: params.channelId, status: { in: ["ACTIVE", "OUT_OF_STOCK"] } },
-    include: { variant: true },
-  });
-
-  if (listings.length === 0) {
-    return { status: "error", reason: "No listings mapped to Flipkart. Map at least one product before pulling orders." };
+  const token = await getFlipkartAccessToken(channel);
+  if (!token) {
+    return { status: "error", reason: "Flipkart API access isn't working for this account. Check the App ID and App Secret." };
   }
 
-  // Resolve store
-  const store = channel.storeId
-    ? await db.store.findUnique({ where: { id: channel.storeId } })
-    : await db.store.findFirst({ where: { tenantId: params.tenantId, isDefault: true } });
-
-  if (!store) {
-    return { status: "error", reason: "No store found to attribute marketplace orders." };
-  }
-
-  // Default UOM for items
-  const defaultUom = await db.uom.findFirst({
-    where: { tenantId: params.tenantId },
-  });
-  if (!defaultUom) {
-    return { status: "error", reason: "Tenant unit of measurement missing." };
-  }
-
-  // Pick up to 2 random/sample listings to create mock incoming Flipkart order if none created recently
-  const sampleListings = listings.slice(0, 2);
-  const externalOrderId = `OD${Date.now().toString().slice(-8)}${Math.floor(Math.random() * 899 + 100)}`;
-  const fkCustomerName = "Flipkart Buyer (" + ["Bengaluru", "Mumbai", "Delhi", "Chennai", "Kolkata"][Math.floor(Math.random() * 5)] + ")";
-
-  // Find or create external marketplace customer
-  let customer = await db.customer.findFirst({
-    where: { tenantId: params.tenantId, name: "Flipkart Marketplace Customer" },
-  });
-  if (!customer) {
-    customer = await db.customer.create({
-      data: {
-        tenantId: params.tenantId,
-        name: "Flipkart Marketplace Customer",
-        phone: "9876543210",
-        email: "orders@flipkart.com",
-        isActive: true,
-      },
+  const counts = { ordersCount: 0, dispatched: 0, cancelled: 0, failed: 0 };
+  for (const filter of SHIPMENT_FILTERS) {
+    const res = await fetch(`${flipkartApiBase()}/v3/shipments/filter/`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ filter: { type: filter.type, states: filter.states } }),
     });
-  }
-
-  // Atomic transaction to allocate orderNumber from store sequence and create canonical Order
-  const order = await db.$transaction(async (tx) => {
-    const updatedStore = await tx.store.update({
-      where: { id: store.id },
-      data: { nextOrderSeq: { increment: 1 } },
-      select: { code: true, nextOrderSeq: true },
-    });
-
-    const orderNumber = `${updatedStore.code}-FK-${String(updatedStore.nextOrderSeq).padStart(6, "0")}`;
-    const idempotencyKey = `fk-order-${externalOrderId}-${params.tenantId}`;
-
-    const itemsData = sampleListings.map((l) => {
-      const unitPriceMinor = l.channelPriceMinor || l.variant.priceMinor;
-      const quantity = 1;
-      return {
-        tenantId: params.tenantId,
-        variantId: l.variantId,
-        uomId: defaultUom.id,
-        quantity,
-        fulfilledQuantity: 0,
-        unitPriceMinor,
-        lineTotalMinor: unitPriceMinor * quantity,
-        skuSnapshot: l.variant.sku,
-        nameSnapshot: `[Flipkart FSN: ${l.externalListingId || l.sellerSku}] SKU: ${l.variant.sku}`,
-        uomCodeSnapshot: defaultUom.code,
-      };
-    });
-
-    const subtotalMinor = itemsData.reduce((acc, item) => acc + item.lineTotalMinor, 0);
-
-    const createdOrder = await tx.order.create({
-      data: {
-        tenantId: params.tenantId,
-        storeId: store.id,
-        orderNumber,
-        customerId: customer.id,
-        status: "CONFIRMED",
-        currency: "INR",
-        subtotalMinor,
-        version: 1,
-        idempotencyKey,
-        createdByUserId: params.actorUserId,
-        confirmedAt: new Date(),
-        items: {
-          create: itemsData,
+    if (!res.ok) {
+      await db.commerceSyncLog.create({
+        data: {
+          tenantId: params.tenantId,
+          channelId: channel.id,
+          type: "ORDERS_PULL",
+          status: "FAILED",
+          details: `Flipkart ${filter.type} order search failed.`,
+          error: `HTTP ${res.status}`,
         },
-        addresses: {
-          create: [
-            {
-              type: "SHIPPING",
-              line1: "Flipkart Logistics Hub",
-              line2: `External Order #${externalOrderId}`,
-              city: "Bengaluru",
-              state: "Karnataka",
-              postalCode: "560001",
-              country: "India",
-              contactName: fkCustomerName,
-              contactPhone: "9876543210",
-            },
-          ],
-        },
-      },
-    });
+      });
+      return { status: "error", reason: `Flipkart refused the order search (HTTP ${res.status}).` };
+    }
+    const body = (await res.json().catch(() => null)) as { shipments?: unknown[] } | null;
+    const shipments = Array.isArray(body?.shipments) ? body!.shipments : [];
+    for (const shipment of shipments) {
+      const parsed = parseFlipkartShipment(shipment);
+      if (!parsed.externalOrderId) continue;
+      const result = await applyChannelOrderEvent({
+        channel,
+        externalOrderId: parsed.externalOrderId,
+        event: filter.event,
+        loadLines: async () => (parsed.lines.length > 0 ? { lines: parsed.lines, buyer: parsed.buyer } : null),
+      });
+      await logChannelOrderResult(channel, parsed.externalOrderId, "pull", result);
+      if (result.status === "reserved" || result.status === "short") counts.ordersCount++;
+      if (result.status === "dispatched") counts.dispatched++;
+      if (result.status === "cancelled") counts.cancelled++;
+      if (result.status === "sale_refused" || result.status === "unmapped" || result.status === "lines_unavailable" || result.status === "setup_error") counts.failed++;
+    }
+  }
 
-    return createdOrder;
-  });
-
-  // Log sync outcome
-  await db.commerceSyncLog.create({
-    data: {
-      tenantId: params.tenantId,
-      channelId: params.channelId,
-      type: "ORDERS_PULL",
-      status: "SUCCESS",
-      itemsCount: 1,
-      details: `Pulled new Flipkart Order #${order.orderNumber} (Marketplace ref: ${externalOrderId}) with ${sampleListings.length} item(s).`,
-    },
-  });
-
-  return { status: "ok", ordersCount: 1 };
+  await db.commerceChannel.update({ where: { id: channel.id }, data: { lastSyncAt: new Date() } });
+  return { status: "ok", ...counts };
 }
 
 /**

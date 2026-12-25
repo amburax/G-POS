@@ -89,7 +89,12 @@ export async function POST(req: NextRequest) {
       if (res.status === "error") {
         return apiError({ code: "bad_request", message: res.reason, status: 400, correlationId });
       }
-      return NextResponse.json({ ok: true, message: `Ingested ${res.ordersCount} new Flipkart order(s).` });
+      return NextResponse.json({
+        ok: true,
+        message:
+          `Ingested ${res.ordersCount} new Flipkart order(s); ${res.dispatched} dispatched became sales, ${res.cancelled} cancelled.` +
+          (res.failed > 0 ? ` ${res.failed} need attention: see the sync log.` : ""),
+      });
     }
 
     return apiError({ code: "bad_request", message: "Invalid action", status: 400, correlationId });

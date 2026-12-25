@@ -102,6 +102,11 @@ export interface CreateSaleInput {
   creditApproval?: { approverUserId: string; pin: string } | null;
   /** The seller was switched in by PIN on a shared counter; the shift may be another person's. */
   sharedCounter?: boolean;
+  /**
+   * Not rung at a till (a marketplace order at dispatch): never attached to the seller's open
+   * shift, so it stays out of that shift's cash and UPI count.
+   */
+  offTill?: boolean;
   discountMinor?: number;
   /** Required whenever discountMinor > 0. */
   discountReason?: string | null;
@@ -318,7 +323,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
       return { status: "invalid_session", reason: resolved.reason };
     }
     posSessionId = resolved.session.id;
-  } else {
+  } else if (!input.offTill) {
     // No shift named (the quick POS screen doesn't send one): if this cashier has exactly one
     // open shift at this store, the sale belongs to it, so the shift's close count includes it.
     // None or several → left unattached, as before; never guessed.

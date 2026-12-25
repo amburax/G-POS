@@ -1293,6 +1293,8 @@ model Sale {
   posSession   PosSession? @relation(fields: [posSessionId, tenantId], references: [id, tenantId])
 
   returns            SaleReturn[]
+  // Set when this sale is a marketplace order at dispatch (owner D-02).
+  channelOrders      ChannelOrder[]
   receivableEntries  KhataReceivableEntry[]
   paymentAllocations KhataPaymentAllocation[]
   advanceAllocations KhataAdvanceAllocation[]
@@ -1673,6 +1675,8 @@ model Order {
   createdBy User           @relation("OrdersCreated", fields: [createdByUserId, tenantId], references: [id, tenantId])
   items     OrderItem[]
   addresses OrderAddress[]
+  // The marketplace order this Order was created for, when it came from a channel (Flipkart).
+  channelOrders ChannelOrder[]
 
   @@unique([tenantId, idempotencyKey])
   @@unique([storeId, orderNumber])
@@ -3099,6 +3103,7 @@ model CommerceChannel {
   tenant      Tenant           @relation(fields: [tenantId], references: [id])
   listings    ChannelListing[]
   syncLogs    CommerceSyncLog[]
+  orders      ChannelOrder[]
 
   @@unique([tenantId, platform, sellerId])
   // Composite key so children reference (id, tenantId): a listing or log can never point at
@@ -3157,6 +3162,50 @@ model CommerceSyncLog {
 
   @@index([tenantId, channelId, createdAt])
   @@map("commerce_sync_logs")
+}
+
+enum ChannelOrderStatus {
+  /// Received; the Order's stock is reserved.
+  RESERVED
+  /// Received, but stock could not cover it, so nothing was reserved. Still becomes a sale at dispatch.
+  SHORT
+  /// Cancelled on the marketplace before dispatch; the reservation was released.
+  CANCELLED
+  /// Dispatched (owner D-02): the reservation was consumed and the Sale created.
+  DISPATCHED
+}
+
+/// A marketplace order (Flipkart first) as G-POS tracks it (INV-RACE-01, KI-3). One row per channel +
+/// marketplace order id, so a webhook delivered twice, or an order seen by both the webhook and a
+/// pull, is one order. Received: an Order is created and its stock reserved through the reservation
+/// ledger (no stock_levels write). Cancelled: the reservation is released. Dispatched: the
+/// reservation is consumed and a Sale is created through createSale, which moves the stock through
+/// the stock ledger.
+model ChannelOrder {
+  id              String             @id @default(cuid())
+  tenantId        String
+  channelId       String
+  /// The marketplace's order id (Flipkart orderId, else shipmentId).
+  externalOrderId String
+  status          ChannelOrderStatus @default(RESERVED)
+  orderId         String
+  saleId          String?
+  /// Why the last step could not finish (stock short, sale refused), for a person to act on.
+  lastError       String?
+  dispatchedAt    DateTime?
+  cancelledAt     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  channel CommerceChannel @relation(fields: [channelId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  order   Order           @relation(fields: [orderId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  sale    Sale?           @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([tenantId, channelId, externalOrderId])
+  @@unique([orderId])
+  @@unique([saleId])
+  @@index([tenantId, status])
+  @@map("channel_orders")
 }
 
 // ===========================================================================
