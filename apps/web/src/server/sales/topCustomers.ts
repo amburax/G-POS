@@ -81,7 +81,7 @@ export async function getTopCustomers(params: {
     const aSpent = Number(a.windowSpentMinor);
     const bSpent = Number(b.windowSpentMinor);
     const aBills = Number(a.windowBills);
-    const bBills = Number(a.windowBills);
+    const bBills = Number(b.windowBills);
 
     if (metric === "visits") {
       return bBills - aBills || bSpent - aSpent;
