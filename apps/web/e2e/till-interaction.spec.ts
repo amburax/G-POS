@@ -112,9 +112,11 @@ test("an unanswered sale is never reported as a failure", async ({ page }) => {
     page.getByText(/connection lost|no answer yet|checking with the server/i).first(),
   ).toBeVisible({ timeout: 15_000 });
 
-  // And where it settles once the retries are exhausted: still not a failure.
-  await expect(page.getByText(/sale not confirmed/i)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/check today/i).first()).toBeVisible();
+  // And where it settles once the retries are exhausted: still not a failure. Since the offline
+  // queue (BLK-UI-01, OFF-02) the bill is kept on the device with its idempotency key and an
+  // offline slip, and replays by itself, so a sale that did land is never made twice.
+  await expect(page.getByText(/offline slip - not a tax invoice/i).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /1 queued/i }).first()).toBeVisible();
 
   // The screen must never use the word, and nothing may have been charged.
   const body = await page.locator("[data-amburax]").innerText();
