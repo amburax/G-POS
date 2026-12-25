@@ -230,6 +230,14 @@ export async function mapVariantToFlipkart(params: {
   });
   if (!variant) return { status: "error", reason: "Catalog product variant not found." };
 
+  // The channel must be this tenant's too. The composite foreign key already refuses another
+  // tenant's channel, but as an unhandled error (a 500); this answers it as "not found".
+  const channel = await db.commerceChannel.findFirst({
+    where: { id: params.input.channelId, tenantId: params.tenantId },
+    select: { id: true },
+  });
+  if (!channel) return { status: "error", reason: "Channel not found." };
+
   const listing = await db.channelListing.upsert({
     where: {
       channelId_sellerSku: {
@@ -275,8 +283,10 @@ export async function syncFlipkartInventory(params: {
     return { status: "error", reason: "Channel not found." };
   }
 
+  // OUT_OF_STOCK is included: it is what this sync itself sets at zero stock, and a listing left
+  // out of later syncs would stay at zero on Flipkart after a restock.
   const listings = await db.channelListing.findMany({
-    where: { channelId: params.channelId, status: "ACTIVE" },
+    where: { channelId: params.channelId, status: { in: ["ACTIVE", "OUT_OF_STOCK"] } },
     include: {
       variant: {
         include: {
@@ -286,9 +296,27 @@ export async function syncFlipkartInventory(params: {
     },
   });
 
+  // Units actively reserved (confirmed orders, unexpired checkout holds) are not sellable: stock
+  // is available to sell only above what is reserved (see inventory/reservations.ts).
+  const now = new Date();
+  const reservedRows = listings.length
+    ? await db.stockReservation.groupBy({
+        by: ["variantId"],
+        where: {
+          tenantId: params.tenantId,
+          variantId: { in: [...new Set(listings.map((l) => l.variantId))] },
+          status: "ACTIVE",
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+        _sum: { quantity: true },
+      })
+    : [];
+  const reservedByVariant = new Map(reservedRows.map((r) => [r.variantId, r._sum.quantity ?? 0]));
+
   let syncedCount = 0;
   for (const listing of listings) {
-    const totalPhysical = listing.variant.stockLevels.reduce((sum, sl) => sum + sl.quantity, 0);
+    const totalPhysical =
+      listing.variant.stockLevels.reduce((sum, sl) => sum + sl.quantity, 0) - (reservedByVariant.get(listing.variantId) ?? 0);
     // Calculated channel allocation: buffer or total available
     const alloc = listing.stockAllocation > 0 ? Math.min(listing.stockAllocation, totalPhysical) : totalPhysical;
     const finalStockToPush = Math.max(0, alloc);
