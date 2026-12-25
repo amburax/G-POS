@@ -53,6 +53,11 @@ export function StatusRail({
   storeCode,
   device,
   session,
+  online = true,
+  unsentCount = 0,
+  failedCount = 0,
+  replaying = false,
+  onOpenQueue,
 }: {
   cashierName: string;
   roleLabel: string;
@@ -60,6 +65,12 @@ export function StatusRail({
   storeCode: string;
   device: PosDevice | null;
   session: SessionState;
+  /** From the offline queue: network state and how many bills this till still owes the server. */
+  online?: boolean;
+  unsentCount?: number;
+  failedCount?: number;
+  replaying?: boolean;
+  onOpenQueue?: () => void;
 }) {
   const since = openedAtLabel(session);
   const offline = useOfflineSync();
@@ -78,24 +89,28 @@ export function StatusRail({
         sub={device ? device.name : "Choose a terminal to start"}
       />
       <div className="ml-auto flex items-center gap-3">
-        {/* Offline Mode Indicator */}
-        {offline.mode === "OFFLINE" ? (
-          <Chip tone="caution">Offline Mode ({offline.catalogItemCount} cached items)</Chip>
-        ) : offline.mode === "SYNCING" ? (
-          <Chip tone="info">Syncing queue…</Chip>
+        {/* Network and offline queue (OFF-02). The count is every bill not yet on the server. */}
+        {!online ? (
+          <Chip tone="caution">Offline ({offline.catalogItemCount} cached items)</Chip>
+        ) : replaying ? (
+          <Chip tone="info">Sending queued bills…</Chip>
         ) : (
           <Chip tone="positive">Online</Chip>
         )}
-
-        {/* Queued transactions count */}
-        {offline.queuedCount > 0 && (
-          <span
-            className="flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900 border border-amber-300"
-            title={`${offline.queuedCount} offline sale(s) waiting for server sync`}
-          >
-            {offline.queuedCount} queued
-          </span>
-        )}
+        <button
+          type="button"
+          onClick={onOpenQueue}
+          className={`inline-flex min-h-touch items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${
+            failedCount > 0
+              ? "border-red-300 bg-red-50 text-red-800"
+              : unsentCount > 0
+                ? "border-amber-300 bg-amber-100 text-amber-900"
+                : "border-amb-line bg-amb-raised text-amb-ink-muted"
+          }`}
+          aria-label={`Offline bills: ${unsentCount} queued${failedCount > 0 ? `, ${failedCount} refused` : ""}`}
+        >
+          {unsentCount} queued{failedCount > 0 ? ` · ${failedCount} refused` : ""}
+        </button>
 
         {since && (
           <span className="text-xs text-amb-ink-muted">

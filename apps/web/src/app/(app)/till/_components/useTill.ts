@@ -13,7 +13,9 @@ import {
   initialCompletionState,
   canSubmit as canSubmitSale,
   reconcileDelayMs,
+  MAX_RECONCILE_ATTEMPTS,
 } from "@/client/pos/completion";
+import { isIndeterminate } from "@/client/platform/apiClient";
 import { classifyScan, type ScanOutcome } from "@/client/pos/scanResult";
 import { initialSessionState, sessionReducer, activeSession } from "@/client/pos/session";
 import * as api from "@/client/pos/posApi";
@@ -21,6 +23,8 @@ import type { CreateSaleRequest } from "@/client/pos/posApi";
 import { presentError, type PresentedError } from "@/client/platform/errorCatalog";
 import type { CatalogItem, CustomerHit, PaymentMethod, PosDevice } from "@/client/pos/types";
 import { offlineStore } from "@/client/pos/offlineStore";
+import { offlineEligibility, type OfflineSlip } from "@/client/pos/offlineQueue";
+import { queueOfflineBill } from "@/client/pos/useOfflineQueue";
 
 /**
  * Everything the till does, wired to the reducers that decide what it means.
@@ -79,6 +83,18 @@ export interface OpeningCashState {
   error: string | null;
 }
 
+/** Who and where, printed on an offline slip. Display text only. */
+export interface SlipContext {
+  storeName: string;
+  storeCode: string;
+  cashierName: string;
+}
+
+/** True only when the browser says it has no network. Unknown counts as online. */
+function browserOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
 const OPENING_INITIAL: OpeningCashState = {
   phase: "loading",
   suggestedMinor: null,
@@ -88,7 +104,7 @@ const OPENING_INITIAL: OpeningCashState = {
   error: null,
 };
 
-export function useTill(currentUserId: string, gstRegistered: boolean) {
+export function useTill(currentUserId: string, gstRegistered: boolean, slipContext?: SlipContext) {
   const [devices, setDevices] = useState<DeviceState>({
     phase: "loading",
     devices: [],
@@ -107,6 +123,8 @@ export function useTill(currentUserId: string, gstRegistered: boolean) {
   const [method, setMethod] = useState<PaymentMethod>("CASH");
   const [reference, setReference] = useState("");
   const [priceChange, setPriceChange] = useState<PriceChange | null>(null);
+  /** Why payment was refused while offline (card, UPI without a reference). Null otherwise. */
+  const [offlineBlock, setOfflineBlock] = useState<string | null>(null);
 
   /**
    * The request as it was at the moment the operator committed.
@@ -116,6 +134,10 @@ export function useTill(currentUserId: string, gstRegistered: boolean) {
    * stray keystroke between attempts change what is being confirmed.
    */
   const submission = useRef<CreateSaleRequest | null>(null);
+  /** The offline slip for the committed bill, frozen with it. Used only if the bill is queued. */
+  const slip = useRef<OfflineSlip | null>(null);
+  /** The committed bill's lines, for naming an item in a price-change prompt. */
+  const committedLines = useRef(bill.lines);
 
   // --- terminals ---------------------------------------------------------------
   useEffect(() => {
@@ -274,15 +296,54 @@ export function useTill(currentUserId: string, gstRegistered: boolean) {
     if (!canSubmitSale(completion)) return;
     if (bill.lines.length === 0) return;
     const open = activeSession(session);
-    submission.current = {
+    const request: CreateSaleRequest = {
       idempotencyKey: bill.idempotencyKey,
       lines: billLinesForSubmission(bill),
       customerId: bill.customer?.id ?? null,
       posSessionId: open?.id ?? null,
       payment: reference.trim() ? { method, reference: reference.trim() } : { method },
     };
+    // Offline, only cash and UPI-with-reference can be kept on the device. Refused here, before
+    // anything is committed, so the cashier can switch method on the same bill.
+    if (browserOffline()) {
+      const eligible = offlineEligibility(request);
+      if (!eligible.ok) {
+        setOfflineBlock(eligible.reason);
+        return;
+      }
+    }
+    setOfflineBlock(null);
+    submission.current = request;
+    committedLines.current = bill.lines;
+    slip.current = {
+      storeName: slipContext?.storeName ?? "",
+      storeCode: slipContext?.storeCode ?? "",
+      cashierName: slipContext?.cashierName ?? "",
+      customerName: bill.customer?.name ?? null,
+      lines: totals.lines.map((line, index) => {
+        const source = bill.lines[index];
+        const variant = [source?.size, source?.colour].filter(Boolean).join(" / ");
+        return {
+          name: `${source?.productName ?? "Item"}${variant ? ` (${variant})` : ""}`,
+          quantity: line.quantity,
+          unitPriceMinor: line.unitPriceMinor,
+          lineTotalMinor: line.lineTotalMinor,
+        };
+      }),
+      subtotalMinor: totals.subtotalMinor,
+      taxMinor: totals.taxMinor,
+      discountMinor: totals.discountMinor,
+      totalMinor: totals.totalMinor,
+      payments: [
+        {
+          method: method === "UPI" ? "UPI" : "CASH",
+          amountMinor: totals.totalMinor,
+          reference: reference.trim() || null,
+        },
+      ],
+    };
     dispatchCompletion({ type: "submit" });
-  }, [bill, completion, session, method, reference]);
+  }, [bill, completion, session, method, reference, totals, slipContext]);
 
   /**
    * The attempt currently in flight, or zero.
@@ -303,47 +364,42 @@ export function useTill(currentUserId: string, gstRegistered: boolean) {
     if (!request) return;
     let live = true;
     void (async () => {
-      let result = await api.createSale(request);
-            
-      // If the browser is explicitly offline, enqueue in durable local queue
-      if (!result.ok && typeof navigator !== "undefined" && navigator.onLine === false) {
-        await offlineStore.enqueueSale({
-          idempotencyKey: request.idempotencyKey,
-          request,
-          totalMinor: totals.totalMinor,
-          itemCount: bill.lines.reduce((acc, l) => acc + l.quantity, 0),
-          createdAt: Date.now(),
-          status: "PENDING",
-          retryCount: 0,
-        }).catch(() => undefined);
+      // Offline queue (D-01). A bill is kept on the device only when it may be (cash, or UPI with
+      // a reference) and only when the till has a slip for it. If storing fails, nothing was kept,
+      // so no slip is shown and the ordinary outcome machine carries on instead.
+      const offlineSlip = slip.current;
+      const queueable = offlineSlip !== null && offlineEligibility(request).ok;
+      const tryQueue = async (): Promise<boolean> => {
+        if (!queueable || !offlineSlip) return false;
+        try {
+          const queued = await queueOfflineBill(request, offlineSlip);
+          if (live) dispatchCompletion({ type: "queued", bill: queued });
+          return true;
+        } catch {
+          return false;
+        }
+      };
 
-        // Synthesize an offline completed receipt
-        result = {
-          ok: true,
-          status: 200,
-          data: {
-            sale: {
-              id: `offline-${request.idempotencyKey.slice(0, 12)}`,
-              billNumber: `OFF-${request.idempotencyKey.slice(-6).toUpperCase()}`,
-              totalMinor: totals.totalMinor,
-              subtotalMinor: totals.subtotalMinor,
-              taxMinor: totals.taxMinor,
-              discountMinor: 0,
-              paidMinor: totals.totalMinor,
-              paymentStatus: "CONFIRMED",
-              erpSyncStatus: "QUEUED_OFFLINE",
-              completedAt: new Date().toISOString(),
-            },
-            duplicate: false,
-          },
-          correlationId: "offline-queued",
-        };
+      // The browser knows it has no network: don't send, keep the bill.
+      if (browserOffline() && (await tryQueue())) return;
+
+      const result = await api.createSale(request);
+
+      // No answer. Same key, so queueing is safe whatever happened: the replay either creates the
+      // sale or gets back the one that already landed. Queued at once if the network has gone,
+      // otherwise only after the short reconciliation retries have all gone unanswered.
+      if (
+        isIndeterminate(result) &&
+        (browserOffline() || inFlightAttempt >= MAX_RECONCILE_ATTEMPTS) &&
+        (await tryQueue())
+      ) {
+        return;
       }
 
       if (live) {
         if (!result.ok && result.kind === "api" && result.code === "price_mismatch" && typeof result.error?.currentPriceMinor === "number") {
           const varId = String(result.error.variantId ?? "");
-          const line = bill.lines.find((l) => l.variantId === varId);
+          const line = committedLines.current.find((l) => l.variantId === varId);
           setPriceChange({
             variantId: varId,
             productName: line?.productName ?? "an item",
@@ -362,7 +418,12 @@ export function useTill(currentUserId: string, gstRegistered: boolean) {
       // in-flight sale is precisely how an unknown outcome is manufactured.
       live = false;
     };
-  }, [inFlightAttempt, totals, bill.lines]);
+  }, [inFlightAttempt]);
+
+  // A changed method or reference answers the offline refusal; the live check takes over.
+  useEffect(() => {
+    setOfflineBlock(null);
+  }, [method, reference]);
 
   const unresolvedAttempt = completion.phase === "unresolved" ? completion.attempt : 0;
 
@@ -387,6 +448,8 @@ export function useTill(currentUserId: string, gstRegistered: boolean) {
 
   const startNewBill = useCallback(() => {
     submission.current = null;
+    slip.current = null;
+    setOfflineBlock(null);
     dispatchCompletion({ type: "reset" });
     dispatchBill({ type: "cleared", idempotencyKey: newIdempotencyKey() });
     setScan(null);
@@ -426,6 +489,7 @@ export function useTill(currentUserId: string, gstRegistered: boolean) {
     setMethod,
     reference,
     setReference,
+    offlineBlock,
     completion,
     takePayment,
     startNewBill,

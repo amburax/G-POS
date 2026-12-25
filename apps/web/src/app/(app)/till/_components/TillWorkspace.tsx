@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { billItemCount } from "@/client/pos/bill";
 import { formatMinor } from "@/server/sales/saleTotals";
@@ -15,6 +15,9 @@ import { PaymentPanel } from "./PaymentPanel";
 import { CompletionPanel } from "./CompletionPanel";
 import { Kbd } from "./primitives";
 import { OperatorBar } from "./OperatorBar";
+import { useOfflineQueue } from "@/client/pos/useOfflineQueue";
+import { offlineEligibility } from "@/client/pos/offlineQueue";
+import { QueuedBillsDialog } from "@/client/pos/OfflineSlip";
 
 /**
  * The POS command surface.
@@ -69,7 +72,17 @@ export function TillWorkspace({
   /** No GSTIN = not GST-registered: the preview shows no GST, matching createSale. */
   gstRegistered: boolean;
 }) {
-  const till = useTill(currentUserId, gstRegistered);
+  const slipContext = useMemo(() => ({ storeName, storeCode, cashierName }), [storeName, storeCode, cashierName]);
+  const till = useTill(currentUserId, gstRegistered, slipContext);
+  const queue = useOfflineQueue();
+  const [queueOpen, setQueueOpen] = useState(false);
+  // Offline, the method on screen must be one the till can keep: cash, or UPI with a reference.
+  const offlineCheck = queue.online
+    ? null
+    : offlineEligibility({
+        payment: till.reference.trim() ? { method: till.method, reference: till.reference.trim() } : { method: till.method },
+      });
+  const offlineReason = offlineCheck && !offlineCheck.ok ? offlineCheck.reason : till.offlineBlock;
   const router = useRouter();
   const scanRef = useRef<HTMLInputElement>(null);
   const customerRef = useRef<HTMLInputElement>(null);
@@ -118,7 +131,7 @@ export function TillWorkspace({
       if (event.key === "F9") {
         event.preventDefault();
         // The same key ends one bill and begins the next, so the rhythm of a queue is one key.
-        if (till.completion.phase === "completed") till.startNewBill();
+        if (till.completion.phase === "completed" || till.completion.phase === "queued") till.startNewBill();
         else if (!busy) till.takePayment();
         return;
       }
@@ -139,7 +152,7 @@ export function TillWorkspace({
         return;
       }
       if (event.key === "Escape") {
-        if (till.completion.phase === "completed") {
+        if (till.completion.phase === "completed" || till.completion.phase === "queued") {
           till.startNewBill();
           return;
         }
@@ -178,6 +191,21 @@ export function TillWorkspace({
         storeCode={storeCode}
         device={till.selectedDevice}
         session={till.session}
+        online={queue.online}
+        unsentCount={queue.counts.unsent}
+        failedCount={queue.counts.failed}
+        replaying={queue.replaying}
+        onOpenQueue={() => setQueueOpen(true)}
+      />
+
+      <QueuedBillsDialog
+        open={queueOpen}
+        onClose={() => setQueueOpen(false)}
+        bills={queue.bills}
+        online={queue.online}
+        replaying={queue.replaying}
+        onRetry={(key) => void queue.retry(key)}
+        onSendNow={() => void queue.replayNow()}
       />
 
       <OperatorBar signedInName={cashierName} />
@@ -292,6 +320,8 @@ export function TillWorkspace({
             onTakePayment={till.takePayment}
             blocked={!sellable}
             blockedReason="Open a shift on this terminal before taking payment."
+            offline={!queue.online}
+            offlineReason={offlineReason}
           />
 
           <section aria-label="Keyboard shortcuts" className="order-4 px-1 pb-2">

@@ -44,6 +44,8 @@ export function PaymentPanel({
   onTakePayment,
   blocked,
   blockedReason,
+  offline = false,
+  offlineReason = null,
 }: {
   totals: SaleTotals;
   itemCount: number;
@@ -55,17 +57,27 @@ export function PaymentPanel({
   onTakePayment: () => void;
   blocked: boolean;
   blockedReason?: string;
+  /** The till has no network: bills are kept on this device and sent later. */
+  offline?: boolean;
+  /** Why this bill cannot be taken offline as it stands (card, UPI without reference). */
+  offlineReason?: string | null;
 }) {
   const empty = totals.lines.length === 0;
   const busy = completion.phase === "submitting" || completion.phase === "reconciling";
   // Three independent reasons to refuse, kept independent: an empty bill, a shift that cannot
   // sell, and a submission already in flight. The state check is the guarantee; the disabled
   // attribute is only how it is shown.
-  const disabled = empty || blocked || busy || !canSubmit(completion);
+  const disabled = empty || blocked || busy || !canSubmit(completion) || (offline && Boolean(offlineReason));
 
   return (
     <Panel title="Payment">
       <div className="space-y-4 px-4 py-4">
+        {offline && (
+          <p role="status" className="rounded-amb border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+            Offline. Bills are kept on this till and sent when the internet returns. Cash, or UPI with
+            its reference, only.
+          </p>
+        )}
         <dl className="space-y-1.5">
           <Row label="Items" value={String(itemCount)} />
           <Row label="Subtotal" value={formatMinor(totals.subtotalMinor)} />
@@ -109,7 +121,11 @@ export function PaymentPanel({
         {method !== "CASH" && (
           <Field
             label="Reference"
-            hint="Optional. Typed by you from the customer's app or the terminal slip — never a card number."
+            hint={
+              offline && method === "UPI"
+                ? "Needed offline: the UPI reference from the customer's app."
+                : "Optional. Typed by you from the customer's app or the terminal slip — never a card number."
+            }
           >
             <input
               className={inputClass}
@@ -134,6 +150,12 @@ export function PaymentPanel({
         >
           {busy ? "Processing…" : `Take ${formatMinor(totals.totalMinor)}`}
         </Button>
+
+        {offlineReason && (
+          <p role="alert" className="text-xs font-medium text-amb-caution">
+            {offlineReason}
+          </p>
+        )}
 
         {blocked && blockedReason && (
           <p className="text-xs font-medium text-amb-caution">{blockedReason}</p>
