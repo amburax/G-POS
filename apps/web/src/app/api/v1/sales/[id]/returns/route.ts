@@ -30,7 +30,8 @@ const createReturnSchema = z.object({
     method: z.enum(["CASH", "UPI", "CARD"]),
     amountMinor: z.number().int().min(1),
     reference: z.string().trim().max(100).optional(),
-  })).min(1, "Provide at least one refund method."),
+  // May be empty when the whole return comes off the udhar (D-10); the service decides.
+  })),
 });
 
 export async function POST(
@@ -88,7 +89,13 @@ export async function POST(
     });
 
     return NextResponse.json(
-      { status: "ok", saleReturn: result.saleReturn, duplicate: result.duplicate, correlationId },
+      {
+        status: "ok",
+        saleReturn: result.saleReturn,
+        duplicate: result.duplicate,
+        khataCreditMinor: result.khataCreditMinor,
+        correlationId,
+      },
       { status: result.duplicate ? 200 : 201 },
     );
   } catch (err) {

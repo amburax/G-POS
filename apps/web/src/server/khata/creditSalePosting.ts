@@ -576,7 +576,10 @@ export async function postOnAccountCreditSale(
             WHERE kaa."saleId" = s."id" AND kaa."tenantId" = s."tenantId"
           ), 0) +
           COALESCE((
-            SELECT SUM(sr."totalRefundMinor")
+            -- The udhar part of each return: returned less paid back (D-10), as in billUdhar.ts.
+            SELECT SUM(GREATEST(0, sr."totalRefundMinor" - COALESCE((
+              SELECT SUM(p."amountMinor") FROM "sale_return_payments" p
+               WHERE p."saleReturnId" = sr."id" AND p."status" <> 'FAILED'), 0)))
             FROM "sale_returns" sr
             WHERE sr."originalSaleId" = s."id" AND sr."tenantId" = s."tenantId" AND sr."status" = 'COMPLETED'
           ), 0) AS "fallbackCredits"

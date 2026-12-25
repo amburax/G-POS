@@ -13,6 +13,7 @@ import { formatDateTime } from "../../formatDateTime";
 import { ReturnForm, type PayoutTill } from "./ReturnForm";
 import { canHandleCash, expectedDrawerCash, listOpenSessions } from "@/server/pos/cashRegister";
 import { db } from "@/server/db";
+import { getBillUdhar } from "@/server/khata/billUdhar";
 
 /**
  * Refund a bill, in whole or in part.
@@ -125,6 +126,8 @@ export default async function CreateReturnPage({ params }: { params: Promise<{ i
   });
 
   const totalPaidMinor = sale.paidMinor;
+  // D-10: a return comes off what is still owed on the bill first. The server decides again under lock.
+  const { owedMinor: owedOnBillMinor } = await getBillUdhar(db, ctx.context.tenantId, sale.id);
   const anythingReturnable = lines.some((line) => line.returnableQuantity > 0);
 
   return (
@@ -166,7 +169,7 @@ export default async function CreateReturnPage({ params }: { params: Promise<{ i
           saleId={sale.id}
           billNumber={sale.billNumber}
           lines={lines}
-          totalPaidMinor={totalPaidMinor}
+          owedOnBillMinor={owedOnBillMinor}
           backHref={backHref}
           tills={tills}
         />

@@ -95,6 +95,9 @@ describe("Workstream B2: Return Inventory Stock & Isolation", () => {
 
     // Mock stock_levels atomic increment returning post-increment balance = 11
     mockQueryRaw.mockResolvedValueOnce([{ quantity: 11 }]);
+    // D-10: what is still owed on the bill. Not on the receivable ledger, and nothing owed.
+    mockQueryRaw.mockResolvedValueOnce([]);
+    mockQueryRaw.mockResolvedValueOnce([{ owed: 0 }]);
 
     mockSaleReturnCreate.mockResolvedValueOnce({
       id: "ret-101",
@@ -116,8 +119,8 @@ describe("Workstream B2: Return Inventory Stock & Isolation", () => {
     expect(res.duplicate).toBe(false);
     expect(res.saleReturn.id).toBe("ret-101");
 
-    // Verify stock_levels was incremented
-    expect(mockQueryRaw).toHaveBeenCalledTimes(1);
+    // Verify stock_levels was incremented (once), then the bill's udhar was read (ledger, fallback)
+    expect(mockQueryRaw).toHaveBeenCalledTimes(3);
 
     // Verify stockMovement was created with balanceAfter = 11
     expect(mockStockMovementCreate).toHaveBeenCalledWith(

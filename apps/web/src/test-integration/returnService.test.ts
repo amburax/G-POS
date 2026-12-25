@@ -255,7 +255,7 @@ describe("Returns & Exchanges Domain Foundation", () => {
     })).rejects.toThrow("Original sale not found.");
   });
 
-  it("unpaid Khata return prevents cash refund", async () => {
+  it("unpaid Khata return prevents cash refund (D-10: udhar first)", async () => {
     // Create a sale that is unpaid
     const udharSale: any = await db.sale.create({
       data: {
@@ -279,7 +279,7 @@ describe("Returns & Exchanges Domain Foundation", () => {
       tenantId, storeId, actor: MANAGER, originalSaleId: udharSale.id, idempotencyKey: randomUUID(),
       items: [{ originalSaleItemId: udharSale.items[0].id, quantity: 1 }],
       refundPayments: [{ method: "CASH", amountMinor: 1000 }] // Try to refund cash
-    })).rejects.toThrow("Refund exceeds collected cash");
+    })).rejects.toThrow("comes off the udhar first"); // D-10: the whole return goes to the udhar
   });
 
   /**

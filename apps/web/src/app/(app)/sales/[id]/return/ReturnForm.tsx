@@ -43,6 +43,9 @@ const REFUND_METHODS: { value: RefundMethod; label: string }[] = [
 interface CreatedReturn {
   id: string;
   totalRefundMinor: number;
+  /** What was paid back. The rest of the return came off the udhar (D-10). */
+  refundedMinor: number;
+  khataCreditMinor: number;
   erpSyncStatus: string;
   duplicate: boolean;
 }
@@ -78,14 +81,15 @@ export function ReturnForm({
   saleId,
   billNumber,
   lines,
-  totalPaidMinor,
+  owedOnBillMinor,
   backHref,
   tills,
 }: {
   saleId: string;
   billNumber: string;
   lines: ReturnLine[];
-  totalPaidMinor: number;
+  /** Still owed on this bill. D-10: a return comes off this first; only the rest is refunded. */
+  owedOnBillMinor: number;
   backHref: string;
   tills: PayoutTill[];
 }) {
@@ -122,10 +126,15 @@ export function ReturnForm({
   );
 
   const unitCount = selected.reduce((n, row) => n + row.quantity, 0);
-  const exceedsCollected = previewTotalMinor > totalPaidMinor;
+  // D-10: the return comes off the udhar first; cash goes back only above what is still owed.
+  const udharPartMinor = Math.min(previewTotalMinor, owedOnBillMinor);
+  const refundDueMinor = previewTotalMinor - udharPartMinor;
+  // A refund method is needed unless the whole selection comes off the udhar.
+  const refundNeeded = refundDueMinor > 0 || owedOnBillMinor === 0;
   // Cash comes out of a named till that holds enough of it (E7); the server checks again under lock.
-  const cashBlocked = method === "CASH" && (!till || previewTotalMinor > till.cashMinor);
-  const canSubmit = selected.length > 0 && !submitting && !exceedsCollected && !cashBlocked;
+  const cashBlocked =
+    refundDueMinor > 0 && method === "CASH" && (!till || refundDueMinor > till.cashMinor);
+  const canSubmit = selected.length > 0 && !submitting && !cashBlocked;
 
   async function submit() {
     if (!canSubmit) return;
@@ -143,19 +152,16 @@ export function ReturnForm({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           idempotencyKey: attemptKeyRef.current,
-          posSessionId: method === "CASH" ? tillId || undefined : undefined,
+          posSessionId: method === "CASH" && refundDueMinor > 0 ? tillId || undefined : undefined,
           reason: reason.trim() || undefined,
           items: selected.map((row) => ({
             originalSaleItemId: row.line.id,
             quantity: row.quantity,
           })),
-          refundPayments: [
-            {
-              method,
-              amountMinor: previewTotalMinor,
-              reference: reference.trim() || undefined,
-            },
-          ],
+          refundPayments:
+            refundDueMinor > 0
+              ? [{ method, amountMinor: refundDueMinor, reference: reference.trim() || undefined }]
+              : [],
         }),
       });
 
@@ -173,6 +179,13 @@ export function ReturnForm({
         id: body.saleReturn?.id ?? "",
         // The server's figure, not the preview.
         totalRefundMinor: body.saleReturn?.totalRefundMinor ?? 0,
+        refundedMinor: Array.isArray(body.saleReturn?.payments)
+          ? body.saleReturn.payments.reduce(
+              (sum: number, p: { amountMinor?: number }) => sum + (p.amountMinor ?? 0),
+              0,
+            )
+          : 0,
+        khataCreditMinor: Number(body.khataCreditMinor ?? 0),
         erpSyncStatus: body.saleReturn?.erpSyncStatus ?? "PENDING",
         duplicate: Boolean(body.duplicate),
       });
@@ -210,7 +223,9 @@ export function ReturnForm({
               <p className="mt-1 text-[12px] leading-relaxed text-success">
                 {created.duplicate
                   ? "The same request had already been processed, so nothing was refunded twice. Below is the existing return."
-                  : `Refunded against ${billNumber}. Stock has been put back.`}
+                  : created.refundedMinor > 0
+                    ? `Refunded against ${billNumber}. Stock has been put back.`
+                    : `Taken off the udhar on ${billNumber}. Stock has been put back.`}
               </p>
             </div>
           </div>
@@ -222,9 +237,19 @@ export function ReturnForm({
               </dt>
               {/* Not animated: a figure must read instantly. */}
               <dd className="mt-0.5 font-mono text-[16px] font-bold tabular-nums text-success">
-                {formatMinor(created.totalRefundMinor)}
+                {formatMinor(created.refundedMinor)}
               </dd>
             </div>
+            {created.khataCreditMinor > 0 && (
+              <div>
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-success">
+                  Off the udhar
+                </dt>
+                <dd className="mt-0.5 font-mono text-[16px] font-bold tabular-nums text-success">
+                  {formatMinor(created.khataCreditMinor)}
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="text-[10px] font-semibold uppercase tracking-wider text-success">
                 Accounting sync
@@ -397,12 +422,24 @@ export function ReturnForm({
               <dt className="text-secondary">Units</dt>
               <dd className="font-mono tabular-nums text-primary">{unitCount}</dd>
             </div>
+            {owedOnBillMinor > 0 && (
+              <>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-secondary">Return value</dt>
+                  <dd className="font-mono tabular-nums text-primary">{formatMinor(previewTotalMinor)}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-secondary">Off the udhar</dt>
+                  <dd className="font-mono tabular-nums text-primary">{formatMinor(udharPartMinor)}</dd>
+                </div>
+              </>
+            )}
             <div className="flex items-baseline justify-between gap-3 border-t border-border pt-2">
               <dt className="font-semibold text-primary">
                 Refund <span className="font-normal text-tertiary">(preview)</span>
               </dt>
               <dd className="font-mono text-[18px] font-bold tabular-nums text-primary">
-                {formatMinor(previewTotalMinor)}
+                {formatMinor(refundDueMinor)}
               </dd>
             </div>
           </dl>
@@ -410,6 +447,17 @@ export function ReturnForm({
             The server recalculates this from the recorded line totals and has the final say.
           </p>
 
+          {owedOnBillMinor > 0 && (
+            <p
+              role="status"
+              className="mt-3 rounded-md border border-warning-subtle bg-warning-subtle px-2.5 py-2 text-[11.5px] leading-relaxed text-primary"
+            >
+              {formatMinor(owedOnBillMinor)} is still owed on this bill. A return comes off the udhar
+              first; only the amount above that is refunded.
+            </p>
+          )}
+
+          {refundNeeded && (
           <fieldset className="mt-4">
             <legend className="mb-1.5 text-[11.5px] font-medium text-secondary">
               Refund method
@@ -436,7 +484,9 @@ export function ReturnForm({
             </div>
           </fieldset>
 
-          {method === "CASH" && (
+          )}
+
+          {refundNeeded && method === "CASH" && (
             <div className="amb-fade-in mt-3">
               {tills.length === 0 ? (
                 <p role="status" className="rounded-lg bg-warning-subtle px-3 py-2 text-[12px] text-primary">
@@ -462,7 +512,7 @@ export function ReturnForm({
                       </option>
                     ))}
                   </select>
-                  {till && previewTotalMinor > till.cashMinor && (
+                  {till && refundDueMinor > till.cashMinor && (
                     <p role="alert" className="mt-1.5 text-[12px] text-danger">
                       This till holds {formatMinor(till.cashMinor)}, less than the refund. Choose another till or refund by UPI or card.
                     </p>
@@ -513,16 +563,6 @@ export function ReturnForm({
             />
           </div>
 
-          {exceedsCollected && (
-            <p
-              role="alert"
-              className="amb-fade-in mt-3 rounded-md border border-warning-subtle bg-warning-subtle px-2.5 py-2 text-[11.5px] leading-relaxed text-warning"
-            >
-              This refund is more than the {formatMinor(totalPaidMinor)} collected on the bill. Part
-              of it was taken on khata, so the receivable has to be reversed first.
-            </p>
-          )}
-
           {error && (
             <div
               role="alert"
@@ -566,7 +606,7 @@ export function ReturnForm({
               ? "Processing the refund"
               : selected.length === 0
                 ? "No items selected to return"
-                : `${unitCount} unit${unitCount === 1 ? "" : "s"} selected, refund preview ${formatMinor(previewTotalMinor)}`}
+                : `${unitCount} unit${unitCount === 1 ? "" : "s"} selected, refund preview ${formatMinor(refundDueMinor)}`}
           </p>
         </div>
       </section>

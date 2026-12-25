@@ -6,6 +6,8 @@ import { canAuthorizeReturn } from "@/server/sales/returnRoles";
 import { canHandleCash, expectedDrawerCash, lockSession } from "@/server/pos/cashRegister";
 import { onReturnCompleted } from "@/server/loyalty/loyalty";
 import { writeAuditLogTx } from "@/server/identity/audit";
+import { getBillUdhar } from "@/server/khata/billUdhar";
+import { formatMinor } from "@/server/sales/saleTotals";
 
 export class ReturnDomainError extends Error {
   constructor(public code: string, message: string) {
@@ -67,11 +69,18 @@ export async function createReturn(input: CreateReturnInput) {
     include: {
       items: true,
       payments: true,
+      receivableEntries: { where: { entryType: "CREDIT_SALE_RETURN" }, select: { amountMinor: true } },
     },
   });
 
   if (existing) {
-    return { saleReturn: existing, duplicate: true };
+    const { receivableEntries, ...saleReturn } = existing;
+    // The udhar part of the original attempt: its ledger entry, or for a bill not on the ledger,
+    // the part of the return that was not refunded.
+    const khataCreditMinor = receivableEntries.length
+      ? receivableEntries.reduce((s, e) => s + e.amountMinor, 0)
+      : Math.max(0, saleReturn.totalRefundMinor - saleReturn.payments.reduce((s, p) => s + p.amountMinor, 0));
+    return { saleReturn, duplicate: true, khataCreditMinor };
   }
 
   // 2. Original Sale Validation & Isolation
@@ -120,26 +129,9 @@ export async function createReturn(input: CreateReturnInput) {
     if (!allowed) throw new ReturnDomainError("FORBIDDEN", "You can't pay refunds from that till.");
   }
 
-  // 3. Khata Validation & Money Rules
+  // 3. Money rules. How much of the return comes off the udhar, and how much may be refunded, is
+  // decided inside the transaction below (D-10), once the bill is locked and the return is valued.
   const totalRefundRequested = input.refundPayments.reduce((sum, p) => sum + p.amountMinor, 0);
-  const totalPaidMinor = sale.payments.reduce((sum, p) => sum + p.amountMinor, 0);
-  const isKhataSale = sale.totalMinor > totalPaidMinor;
-
-  // Find previous cash refunds
-  const previousReturns = await db.saleReturn.findMany({
-    where: { originalSaleId: sale.id },
-    include: { payments: true },
-  });
-
-  const previousRefundedCash = previousReturns.reduce((sum, ret) =>
-    sum + ret.payments.reduce((psum, p) => psum + p.amountMinor, 0), 0
-  );
-
-  const maxCashRefundAllowed = totalPaidMinor - previousRefundedCash;
-
-  if (isKhataSale && totalRefundRequested > maxCashRefundAllowed) {
-    throw new ReturnDomainError("BAD_REQUEST", "Refund exceeds collected cash. Must reverse Khata receivable first.");
-  }
 
   // 4. Atomic Concurrency & Stock Validation
   try {
@@ -237,8 +229,33 @@ export async function createReturn(input: CreateReturnInput) {
       });
     }
 
-    if (totalRefundRequested > totalCalculatedRefundMinor) {
+    // 4a'. D-10 (Owner, 2026-12-24): a return on an udhar bill comes off the udhar first; cash is
+    // refunded only above what is still owed on the bill. A bill on the receivable ledger has its
+    // credit account row locked first, so a repayment posted at the same moment cannot spend the
+    // same balance, and the balance is read again under that lock.
+    let udhar = await getBillUdhar(tx, input.tenantId, sale.id);
+    if (udhar.ledgerScope) {
+      await tx.$queryRaw`
+        SELECT "id" FROM "customer_credit_accounts"
+         WHERE "id" = ${udhar.ledgerScope.creditAccountId} AND "tenantId" = ${input.tenantId}
+         FOR UPDATE
+      `;
+      udhar = await getBillUdhar(tx, input.tenantId, sale.id);
+    }
+    const khataCreditMinor = Math.min(totalCalculatedRefundMinor, udhar.owedMinor);
+    const maxRefundMinor = totalCalculatedRefundMinor - khataCreditMinor;
+
+    if (totalRefundRequested > maxRefundMinor) {
+      if (khataCreditMinor > 0) {
+        throw new ReturnDomainError(
+          "KHATA_FIRST",
+          `${formatMinor(khataCreditMinor)} of this return comes off the udhar first. Refund at most ${formatMinor(maxRefundMinor)}.`,
+        );
+      }
       throw new ReturnDomainError("BAD_REQUEST", "Requested refund amount exceeds historical item value.");
+    }
+    if (maxRefundMinor > 0 && input.refundPayments.length === 0) {
+      throw new ReturnDomainError("BAD_REQUEST", "Provide at least one refund method.");
     }
 
     // 4b. Cash can't leave a drawer that doesn't hold it (E7). The session row is locked first, so
@@ -285,6 +302,27 @@ export async function createReturn(input: CreateReturnInput) {
       },
     });
 
+    // The udhar part goes on the receivable ledger. A bill not on the ledger needs no entry: its
+    // due is computed from the return less what was refunded (see getBillUdhar).
+    if (khataCreditMinor > 0 && udhar.ledgerScope) {
+      await tx.khataReceivableEntry.create({
+        data: {
+          tenantId: input.tenantId,
+          companyId: udhar.ledgerScope.companyId,
+          customerId: udhar.ledgerScope.customerId,
+          creditAccountId: udhar.ledgerScope.creditAccountId,
+          currency: udhar.ledgerScope.currency,
+          entryType: "CREDIT_SALE_RETURN",
+          amountMinor: khataCreditMinor,
+          saleId: sale.id,
+          saleReturnId: newReturn.id,
+          actorUserId: input.actor.userId,
+          notes: "Return taken off the udhar first (D-10)",
+          idempotencyKey: `${input.idempotencyKey}:udhar`,
+        },
+      });
+    }
+
     await enqueueOutboxEvent(tx, {
       tenantId: input.tenantId,
       storeId: input.storeId,
@@ -318,7 +356,7 @@ export async function createReturn(input: CreateReturnInput) {
       },
     });
 
-    return { saleReturn: newReturn, duplicate: false };
+    return { saleReturn: newReturn, duplicate: false, khataCreditMinor };
   }, {
     isolationLevel: "Serializable",
   });
@@ -328,7 +366,8 @@ export async function createReturn(input: CreateReturnInput) {
     // serialization failure surfacing from the till's row lock. Say so plainly.
     if (
       err instanceof Prisma.PrismaClientKnownRequestError &&
-      (err.code === "P2034" || (err.code === "P2010" && JSON.stringify(err.meta ?? {}).includes("40001")))
+      (err.code === "P2034" ||
+        (err.code === "P2010" && /40001|40P01/.test(JSON.stringify(err.meta ?? {}))))
     ) {
       throw new ReturnDomainError("CONFLICT", "Another return on this bill or till was saved at the same moment (conflict). Try again.");
     }

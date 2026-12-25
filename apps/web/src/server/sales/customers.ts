@@ -38,7 +38,8 @@ export const CUSTOMER_SEARCH_LIMIT = 20;
  * - A completed sale posted to the receivable ledger owes `sum(DEBIT) - sum(CREDIT)` of its
  *   `khata_receivable_entries`, so reversals, returns and advance applications posted there count.
  * - A sale not on the ledger owes its initial credit less payment allocations, advance allocations
- *   and completed return refunds (never below zero).
+ *   and the udhar part of completed returns, meaning the return less what was paid back (D-10),
+ *   never below zero. src/server/khata/billUdhar.ts applies the same rule to one bill.
  * - Payment amounts not allocated to any sale are taken off the total.
  *
  * Allocated payments are counted once: through the ledger credit or the allocation they produced,
@@ -82,10 +83,14 @@ async function computeDues(
        GROUP BY "saleId"
     ),
     rt AS (
-      SELECT "originalSaleId" AS "saleId", SUM("totalRefundMinor") AS "amt"
-        FROM "sale_returns"
-       WHERE "tenantId" = ${tenantId} AND "status" = 'COMPLETED' AND "originalSaleId" IN (SELECT "id" FROM s)
-       GROUP BY "originalSaleId"
+      -- The udhar part of each return: what was returned less what was paid back (D-10).
+      SELECT sr."originalSaleId" AS "saleId",
+             SUM(GREATEST(0, sr."totalRefundMinor" - COALESCE((
+               SELECT SUM(p."amountMinor") FROM "sale_return_payments" p
+                WHERE p."saleReturnId" = sr."id" AND p."status" <> 'FAILED'), 0))) AS "amt"
+        FROM "sale_returns" sr
+       WHERE sr."tenantId" = ${tenantId} AND sr."status" = 'COMPLETED' AND sr."originalSaleId" IN (SELECT "id" FROM s)
+       GROUP BY sr."originalSaleId"
     ),
     sale_due AS (
       SELECT s."customerId",
