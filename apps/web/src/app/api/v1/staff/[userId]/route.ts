@@ -7,11 +7,14 @@ import { apiError, unauthorized, forbidden, serviceUnavailable } from "@/lib/api
 import { resolvePosContext } from "@/server/sales/posContext";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/identity/audit";
+import { INVITABLE_STORE_ROLES } from "@/server/tenant/storeRoles";
 
 export const runtime = "nodejs";
 
+// The same store roles an invitation can grant: "STAFF" was accepted here before, a role no
+// permission check knows, so the person it was given to could no longer sell.
 const updateRoleSchema = z.object({
-  role: z.enum(["STORE_MANAGER", "CASHIER", "STAFF"]),
+  role: z.enum(INVITABLE_STORE_ROLES),
 });
 
 export async function PATCH(

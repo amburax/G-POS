@@ -305,9 +305,13 @@ export function StaffActions({
           onChange={(e) => setSelectedRole(e.target.value)}
           className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
         >
-          <option value="STORE_MANAGER">Store Manager</option>
-          <option value="CASHIER">Cashier</option>
-          <option value="STAFF">Staff</option>
+          {Object.entries(ROLE_LABEL)
+            .filter(([role]) => role !== "OWNER")
+            .map(([role, label]) => (
+              <option key={role} value={role}>
+                {label}
+              </option>
+            ))}
         </select>
         <button
           type="submit"

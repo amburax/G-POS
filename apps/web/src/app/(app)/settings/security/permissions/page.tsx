@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { env } from "@/lib/env";
 import { resolveSession } from "@/server/identity/session";
 import { listTenantStaff } from "@/server/identity/staffPermissionsService";
-import { PageHeader } from "../../../_components/ui";
+import { PageHeader, PermissionDeniedState } from "../../../_components/ui";
 import { SecurityNav } from "../SecurityNav";
 import { PermissionsClient } from "./PermissionsClient";
 import { Shield, Check } from "lucide-react";
@@ -15,6 +15,20 @@ export default async function PermissionsPage() {
   const token = (await cookies()).get(env.SESSION_COOKIE_NAME)?.value;
   const session = token ? await resolveSession(token) : null;
   if (!session) redirect("/auth/login");
+
+  // Owner only, like the Staff screen and every action on this page: it lists the whole team's
+  // emails and roles and the pending invitations.
+  if (session.user.tenantRole !== "OWNER") {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <PageHeader title="User permissions" />
+        <PermissionDeniedState
+          title="Permissions are managed by the owner"
+          description="Only the business owner can see the team and change roles."
+        />
+      </div>
+    );
+  }
 
   const { staff, pendingInvitations, stores } = await listTenantStaff(session.tenantId);
 
