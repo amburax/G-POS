@@ -259,6 +259,10 @@ describe("pullFlipkartOrders", () => {
     expect(await pull()).toMatchObject({ status: "ok", ordersCount: 1, dispatched: 0 });
     expect(await pull()).toMatchObject({ status: "ok", ordersCount: 0, dispatched: 0 });
     expect(await db.channelOrder.count()).toBe(1);
+    // The pull writes real order lines (the old nested create with tenantId failed at runtime).
+    const pulled = await db.order.findUniqueOrThrow({ where: { id: (await channelOrder("OD7")).orderId }, include: { items: true } });
+    expect(pulled.items).toHaveLength(1);
+    expect(pulled.items[0]).toMatchObject({ tenantId: IDS.tenantA, variantId: V, quantity: 3, unitPriceMinor: 89_900, fulfilledQuantity: 0 });
     const active = (await reservations()).filter((r) => r.status === "ACTIVE");
     expect(active).toHaveLength(1);
     expect(active[0]!.quantity).toBe(3);
