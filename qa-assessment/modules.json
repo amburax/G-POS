@@ -20,7 +20,7 @@
         { "id": "POS-08", "t": "Quick cash calculator", "done": true, "ref": "UI-CASH-01", "be": "na", "ui": "done", "test": "passed" },
         { "id": "POS-09", "t": "Mobile sticky cart drawer", "done": true, "ref": "UI-MOB-01", "be": "na", "ui": "done", "test": "passed" },
         { "id": "POS-10", "t": "Accessible toasts replace alert/confirm", "done": true, "ref": "UI-TOAST-01", "be": "na", "ui": "done", "test": "passed" },
-        { "id": "POS-11", "t": "Checkout p95 under 350 ms over a remote database", "done": false, "ref": "PERF-GAP-01", "be": "part", "ui": "done", "test": "failed", "ev": "Stock writes batched: one statement per basket instead of one per variant plus a cost read (4-variant basket: 11 to 7 in-transaction round-trips). Integration 519/519 on 2026-12-24. The p95 target still needs a benchmark on co-located staging.", "x": "Benchmark checkout on co-located staging once TSK-015 allows a staging server" }
+        { "id": "POS-11", "t": "Checkout p95 under 350 ms over a remote database", "done": false, "ref": "PERF-GAP-01", "be": "part", "ui": "done", "test": "failed", "ev": "Local estimate 2026-12-26 (apps/web/scripts/bench/checkout-latency.ts): a 4-line checkout makes 26 database round trips, about 25 in sequence. p95 by round-trip time: 0 ms 106, 2 ms 190, 10 ms 367, 20 ms 737, 35 ms 1056. The target holds only with the database within about 9 ms, so the app and database must share a region. Proof still needs staging (TSK-015).", "x": "Benchmark checkout on co-located staging once TSK-015 allows a staging server" }
       ],
       "defects": [{ "id": "PERF-GAP-01", "status": "Open", "severity": "high", "feature": "POS-11", "title": "Checkout misses p95 < 350 ms over a remote DB", "repro": "Run the checkout load test against a database on another host." }],
       "blockers": ["BLK-002"]
@@ -120,7 +120,7 @@
       "tasks": [
         { "id": "INV-01", "t": "Stock ledger: every change through applyStockMovement", "done": true, "ref": "FR-INV-01 / INV-DEFECT-01", "be": "done", "ui": "done", "test": "passed" },
         { "id": "INV-02", "t": "Reservations subtracted from sellable stock", "done": true, "ref": "FR-INV-02", "be": "done", "ui": "done", "test": "passed" },
-        { "id": "INV-03", "t": "Reservation check-to-lock race closed", "done": false, "ref": "GAP-09", "be": "part", "ui": "na", "test": "none", "p": "A reservation can slip in between the check and the lock", "x": "Take the row lock before the availability check" },
+        { "id": "INV-03", "t": "Reservation check-to-lock race closed", "done": true, "ref": "GAP-09", "be": "done", "ui": "na", "test": "passed", "ev": "assertSellable takes the stock row lock before counting reservations. Integration reservationRace (3 tests), 2026-12-26." },
         { "id": "INV-04", "t": "FIFO price queue on restock", "done": true, "ref": "FR-INV-03", "be": "done", "ui": "done", "test": "passed" },
         { "id": "INV-05", "t": "Multi-store transfers with IN_TRANSIT", "done": true, "ref": "FR-INV-04", "be": "done", "ui": "done", "test": "passed" },
         { "id": "INV-06", "t": "CAP-01 set-based batch stock deduction", "done": true, "ref": "BLK-001 / TSK-013A", "be": "done", "ui": "na", "test": "passed" },
@@ -161,7 +161,7 @@
         { "id": "KHT-06", "t": "Debt hidden from general search", "done": true, "ref": "SEC-PRIV-01", "be": "done", "ui": "done", "test": "passed" },
         { "id": "KHT-07", "t": "Customer due computed from the ledger", "done": true, "ref": "FIN-KHATA-DRIFT-01", "be": "done", "ui": "done", "test": "passed", "ev": "Integration: customerUdhar.test.ts, 'customer due follows the receivable ledger' (3 tests). The till's due now follows the same rule as the khata book." }
       ],
-      "defects": [{ "id": "FIN-KHATA-DRIFT-01", "status": "Verified", "severity": "high", "feature": "KHT-07", "title": "Due computed from sales minus payments, not the ledger", "repro": "Post a manual ledger adjustment, then compare the customer due." }, { "id": "FIN-KHATA-RET-01", "status": "Open", "severity": "medium", "feature": "KHT-07", "title": "A partial return on a credit sale posts no ledger credit, so the due stays at the full amount", "repro": "Sell on credit, return one line, then compare the customer due with the bill. Needs your rule for how a return reduces udhar." }],
+      "defects": [{ "id": "FIN-KHATA-DRIFT-01", "status": "Verified", "severity": "high", "feature": "KHT-07", "title": "Due computed from sales minus payments, not the ledger", "repro": "Post a manual ledger adjustment, then compare the customer due." }, { "id": "FIN-KHATA-RET-01", "status": "Verified", "severity": "medium", "feature": "KHT-07", "title": "A partial return on a credit sale posts no ledger credit, so the due stays at the full amount", "repro": "Sell on credit, return one line, then compare the customer due with the bill. Needs your rule for how a return reduces udhar." }],
       "blockers": []
     },
     {
@@ -172,13 +172,13 @@
       "stage": "P3",
       "source": ["src/server/loyalty", "src/server/sales/customerSegments.ts", "app/(app)/customers"],
       "tasks": [
-        { "id": "CUS-01", "t": "Customer list, profile and purchase history", "done": false, "ref": "app/(app)/customers", "be": "done", "ui": "done", "test": "none", "j": "capture", "x": "Map existing customer tests to this screen or add one" },
+        { "id": "CUS-01", "t": "Customer list, profile and purchase history", "done": true, "ref": "app/(app)/customers", "be": "done", "ui": "done", "test": "passed", "j": "capture", "ev": "Integration customerScreens (12), with the existing customersList, customerProfile, customerInactiveFilter and opsScreens tests (2026-12-26)." },
         { "id": "CUS-02", "t": "Customer segments", "done": true, "ref": "opsScreens.test", "be": "done", "ui": "done", "test": "passed", "ev": "Integration test opsScreens", "j": "segment" },
-        { "id": "CUS-03", "t": "Top customers", "done": false, "ref": "customers/top", "be": "done", "ui": "done", "test": "none", "j": "segment" },
+        { "id": "CUS-03", "t": "Top customers", "done": true, "ref": "customers/top", "be": "done", "ui": "done", "test": "passed", "j": "segment", "ev": "Integration customerScreens: top customers by spend and by visits (the visits sort was fixed, CUS-DEF-01)." },
         { "id": "CUS-04", "t": "Loyalty points earn and redeem on bills", "done": true, "ref": "loyalty.test", "be": "done", "ui": "done", "test": "passed", "ev": "Integration test loyalty", "j": "reward" },
         { "id": "CUS-05", "t": "Write requirement checklist", "done": false, "ref": "scope", "be": "none", "ui": "none", "test": "na" }
       ],
-      "defects": [],
+      "defects": [{ "id": "CUS-DEF-01", "status": "Verified", "severity": "medium", "feature": "CUS-03", "title": "Top customers by visits was really sorted by spend", "repro": "Open Top customers and sort by visits." }, { "id": "CUS-DEF-02", "status": "Open", "severity": "low", "feature": "CUS-01", "title": "The Inactive (>90d) tab filters on the inactive flag, not on purchase dates", "repro": "Open Customers, then the Inactive tab." }, { "id": "CUS-DEF-03", "status": "Open", "severity": "medium", "feature": "CUS-04", "title": "On /pos, loyalty redemption is sent only as a discount, so the points may never be deducted (not yet checked)", "repro": "Redeem points on /pos, then check the customer's points balance." }],
       "blockers": []
     },
     {
@@ -235,16 +235,16 @@
     {
       "id": "offline",
       "name": "Offline counter queue",
-      "status": "Waiting Owner",
+      "status": "Built",
       "grp": "ops",
       "stage": "P5",
       "source": ["FRM FR-OFF-01..02", "AMB-POS-002", "GAP-02", "BLK-UI-01"],
       "tasks": [
         { "id": "OFF-01", "t": "Offline catalog cache and indicator", "done": true, "ref": "offline-catalog route, OfflineIndicatorPill", "be": "done", "ui": "done", "test": "passed" },
-        { "id": "OFF-02", "t": "Checkout queues bills to IndexedDB when offline", "done": false, "ref": "FR-OFF-01 / BLK-UI-01", "be": "none", "ui": "none", "test": "none" },
-        { "id": "OFF-03", "t": "Replay queued bills on reconnect with idempotencyKey", "done": false, "ref": "FR-OFF-02", "be": "none", "ui": "none", "test": "none" }
+        { "id": "OFF-02", "t": "Checkout queues bills to IndexedDB when offline", "done": true, "ref": "FR-OFF-01 / BLK-UI-01", "be": "done", "ui": "done", "test": "passed", "ev": "Both checkouts (/till and /pos) queue the bill in IndexedDB when offline, with an offline slip that is not a tax invoice; cash and UPI only. Unit offlineQueue (15), component tillOffline (5) and posOffline (3), integration offlineReplay (3), 2026-12-26." },
+        { "id": "OFF-03", "t": "Replay queued bills on reconnect with idempotencyKey", "done": true, "ref": "FR-OFF-02", "be": "done", "ui": "done", "test": "passed", "ev": "Queued bills replay oldest first with their idempotency key on reconnect, on load and on a backoff timer; a duplicate returns the existing sale (integration offlineReplay). A refused bill stays listed with its reason." }
       ],
-      "defects": [{ "id": "BLK-UI-01", "status": "Open", "severity": "high", "feature": "OFF-02", "title": "Offline checkout is not actually queued", "repro": "Disconnect the network at the counter and finish a bill." }],
+      "defects": [{ "id": "BLK-UI-01", "status": "Verified", "severity": "high", "feature": "OFF-02", "title": "Offline checkout is not actually queued", "repro": "Disconnect the network at the counter and finish a bill." }, { "id": "OFF-DEF-01", "status": "Verified", "severity": "high", "feature": "OFF-02", "title": "The offline till made up bill numbers (OFF-xxxxxx) and showed the bill as a confirmed sale", "repro": "On /till, go offline and take payment." }, { "id": "OFF-DEF-02", "status": "Verified", "severity": "medium", "feature": "OFF-03", "title": "The header pill replayed queued bills to /api/sales, a route that does not exist", "repro": "Queue a bill offline, reconnect, then look for it in Sales." }],
       "blockers": ["Owner approval"]
     },
     {
@@ -314,11 +314,11 @@
       "stage": "P5",
       "source": ["src/server/staff", "app/(app)/staff", "app/(app)/settings/security/permissions"],
       "tasks": [
-        { "id": "STF-01", "t": "Staff, attendance, leave and shift screens", "done": false, "ref": "app/(app)/staff", "be": "done", "ui": "done", "test": "none" },
-        { "id": "STF-02", "t": "Role permissions screen", "done": false, "ref": "settings/security/permissions", "be": "done", "ui": "done", "test": "none" },
-        { "id": "STF-03", "t": "Write requirement checklist", "done": false, "ref": "scope", "be": "none", "ui": "none", "test": "na" }
+        { "id": "STF-01", "t": "Staff, attendance, leave and shift screens", "done": true, "ref": "app/(app)/staff", "be": "done", "ui": "done", "test": "passed", "ev": "Integration staffScreens (10), with the existing staffE5 and opsScreens tests (2026-12-26)." },
+        { "id": "STF-02", "t": "Role permissions screen", "done": true, "ref": "settings/security/permissions", "be": "done", "ui": "done", "test": "passed", "ev": "Integration staffScreens and component permissionsPageAccess (3). The page is now owner and manager only (STF-DEF-02)." },
+        { "id": "STF-03", "t": "Write requirement checklist", "done": true, "ref": "scope", "be": "na", "ui": "na", "test": "na", "ev": "qa-assessment/checklists/STF-03-staff-requirements.md, for your approval. Nothing is built from it until you approve." }
       ],
-      "defects": [],
+      "defects": [{ "id": "STF-DEF-01", "status": "Verified", "severity": "medium", "feature": "STF-02", "title": "The role editor accepted the role STAFF, which nothing recognises, so the person could no longer sell", "repro": "Set a staff member's role to STAFF, then try to sell as them." }, { "id": "STF-DEF-02", "status": "Verified", "severity": "medium", "feature": "STF-02", "title": "The role permissions page showed the whole team's emails and invitations to any signed-in user", "repro": "Open settings/security/permissions as a cashier." }],
       "blockers": []
     },
     {
@@ -330,10 +330,10 @@
       "source": ["docs/WHOLESALE_B2B_DISCOVERY.md", "src/server/b2b", "src/server/wholesale"],
       "tasks": [
         { "id": "B2B-01", "t": "Wholesale customers", "done": true, "ref": "wholesaleCustomer.test", "be": "done", "ui": "done", "test": "passed", "ev": "Integration test wholesaleCustomer" },
-        { "id": "B2B-02", "t": "B2B orders screen", "done": false, "ref": "app/(app)/b2b/orders", "be": "done", "ui": "done", "test": "none" },
-        { "id": "B2B-03", "t": "Write requirement checklist from the discovery doc", "done": false, "ref": "scope", "be": "none", "ui": "none", "test": "na" }
+        { "id": "B2B-02", "t": "B2B orders screen", "done": true, "ref": "app/(app)/b2b/orders", "be": "done", "ui": "done", "test": "passed", "ev": "Integration b2bOrders (5) and component b2bOrdersPage (4); lead conversion fixed (B2B-DEF-01), 2026-12-26." },
+        { "id": "B2B-03", "t": "Write requirement checklist from the discovery doc", "done": true, "ref": "scope", "be": "na", "ui": "na", "test": "na", "ev": "qa-assessment/checklists/B2B-03-b2b-requirements.md, built from docs/WHOLESALE_B2B_DISCOVERY.md, for your approval." }
       ],
-      "defects": [],
+      "defects": [{ "id": "B2B-DEF-01", "status": "Verified", "severity": "high", "feature": "B2B-02", "title": "Converting a lead to an order failed for every tenant with active products", "repro": "Convert a lead whose order has product lines." }, { "id": "B2B-DEF-02", "status": "Open", "severity": "low", "feature": "B2B-02", "title": "B2B and Flipkart order numbers skip one compared with the normal sales-order numbering", "repro": "Create two orders in a row and compare their numbers." }, { "id": "B2B-DEF-03", "status": "Open", "severity": "low", "feature": "B2B-02", "title": "Converting the same lead twice shows a generic error instead of saying it was already converted", "repro": "Convert a lead, then convert it again." }],
       "blockers": []
     },
     {
@@ -395,12 +395,12 @@
       "stage": "P6",
       "source": ["src/server/commerce/flipkart.ts", "src/server/commerce/multiEcommerce.ts", "app/(app)/commerce", "api/v1/commerce/flipkart/*", "KNOWN_ISSUES KI-3", "OPEN-ISSUES INV-RACE-01"],
       "tasks": [
-        { "id": "MKT-01", "t": "Connect a Flipkart seller account, with sync log", "done": false, "ref": "upsertFlipkartAccount, getCommerceSyncLogs", "be": "done", "ui": "done", "test": "none", "ch": "flipkart", "step": "connect", "x": "Write integration tests for the connector" },
-        { "id": "MKT-02", "t": "Map Flipkart listings to product variants", "done": false, "ref": "mapVariantToFlipkart", "be": "done", "ui": "done", "test": "none", "ch": "flipkart", "step": "list" },
-        { "id": "MKT-03", "t": "Push stock to Flipkart", "done": false, "ref": "syncFlipkartInventory", "be": "done", "ui": "done", "test": "none", "ch": "flipkart", "step": "stock" },
-        { "id": "MKT-04", "t": "Pull Flipkart orders and receive the webhook", "done": false, "ref": "pullFlipkartOrders, webhook route", "be": "done", "ui": "done", "test": "none", "ch": "flipkart", "step": "orders", "p": "The webhook subtracts stock directly (INV-RACE-01)" },
-        { "id": "MKT-05", "t": "Webhook stock change goes through the stock ledger", "done": false, "ref": "INV-RACE-01", "be": "none", "ui": "na", "test": "none", "ch": "flipkart", "step": "stock" },
-        { "id": "MKT-06", "t": "Flipkart orders become sales", "done": false, "ref": "KI-3", "be": "none", "ui": "none", "test": "none", "ch": "flipkart", "step": "sale" },
+        { "id": "MKT-01", "t": "Connect a Flipkart seller account, with sync log", "done": true, "ref": "upsertFlipkartAccount, getCommerceSyncLogs", "be": "done", "ui": "done", "test": "passed", "ch": "flipkart", "step": "connect", "ev": "Integration flipkartConnector: connect an account, sync log written (2026-12-26)." },
+        { "id": "MKT-02", "t": "Map Flipkart listings to product variants", "done": true, "ref": "mapVariantToFlipkart", "be": "done", "ui": "done", "test": "passed", "ch": "flipkart", "step": "list", "ev": "Integration flipkartConnector: listing mapped to a variant; another tenant's channel refused." },
+        { "id": "MKT-03", "t": "Push stock to Flipkart", "done": false, "ref": "syncFlipkartInventory", "be": "part", "ui": "done", "test": "passed", "ch": "flipkart", "step": "stock", "ev": "The push is worked out (on hand less reservations, re-pushed after a restock) and saved, but nothing is sent yet: there is no Flipkart Seller API call for stock. Integration flipkartConnector.", "x": "Build the stock-push call to the Flipkart Seller API (needs Flipkart API access)" },
+        { "id": "MKT-04", "t": "Pull Flipkart orders and receive the webhook", "done": true, "ref": "pullFlipkartOrders, webhook route", "be": "done", "ui": "done", "test": "passed", "ch": "flipkart", "step": "orders", "ev": "Webhook and order pull go through channelOrders.ts with the Seller API mocked; integration flipkartChannelOrders (11 tests). The real API payloads are assumed; only the first page of results is read." },
+        { "id": "MKT-05", "t": "Webhook stock change goes through the stock ledger", "done": true, "ref": "INV-RACE-01", "be": "done", "ui": "na", "test": "passed", "ch": "flipkart", "step": "stock", "ev": "A Flipkart order reserves stock through reserveLines and never writes stock_levels; a cancellation releases it. Integration flipkartChannelOrders." },
+        { "id": "MKT-06", "t": "Flipkart orders become sales", "done": true, "ref": "KI-3", "be": "done", "ui": "na", "test": "passed", "ch": "flipkart", "step": "sale", "ev": "At dispatch the order becomes a sale through createSale, once per order (replay-safe), and the reservation is consumed. Interim choices wait on D-11, D-15, D-16 and D-17." },
         { "id": "MKT-07", "t": "One stock figure pushed to every channel after a counter sale", "done": false, "ref": "multiEcommerce.ts broadcastUnifiedStockUpdate", "be": "part", "ui": "none", "test": "passed", "lib": true, "ch": "all", "step": "stock", "ev": "Unit test inProgressModules" },
         { "id": "MKT-08", "t": "Channel price rules", "done": false, "ref": "pricing/dynamicPricing.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "ch": "all", "step": "list", "ev": "Unit test demandAndPricing" },
         { "id": "MKT-09", "t": "Amazon, Meesho and Shopify order and stock formats", "done": false, "ref": "multiEcommerce.ts", "be": "part", "ui": "none", "test": "passed", "lib": true, "ch": "more", "step": "orders", "p": "Payload shapes only; no API calls", "b": "Your decision D-04" },
@@ -408,8 +408,15 @@
         { "id": "MKT-11", "t": "Marketplace fees and payout reconciliation", "done": false, "ref": "proposed", "be": "none", "ui": "none", "test": "none", "prop": true, "ch": "flipkart", "step": "payout" }
       ],
       "defects": [
-        { "id": "INV-RACE-01", "status": "Open", "severity": "high", "feature": "MKT-04", "title": "Flipkart webhook subtracts stock directly", "repro": "Send a webhook order; no stock movement row is written." },
-        { "id": "KI-3", "status": "Open", "severity": "high", "feature": "MKT-06", "title": "Flipkart orders never become Sales", "repro": "Pull an order; it does not appear in sales or reports." }
+        { "id": "INV-RACE-01", "status": "Verified", "severity": "high", "feature": "MKT-04", "title": "Flipkart webhook subtracts stock directly", "repro": "Send a webhook order; no stock movement row is written." },
+        { "id": "KI-3", "status": "Verified", "severity": "high", "feature": "MKT-06", "title": "Flipkart orders never become Sales", "repro": "Pull an order; it does not appear in sales or reports." },
+        { "id": "MKT-DEF-01", "status": "Verified", "severity": "high", "feature": "MKT-03", "title": "The Flipkart stock push ignored reservations, so reserved units could be sold twice", "repro": "Reserve a unit, then run the stock push." },
+        { "id": "MKT-DEF-02", "status": "Verified", "severity": "medium", "feature": "MKT-03", "title": "A listing set out of stock was never pushed again after a restock", "repro": "Sell a listing out, restock it, then run the stock push." },
+        { "id": "MKT-DEF-03", "status": "Verified", "severity": "low", "feature": "MKT-02", "title": "Mapping a listing onto another tenant's channel answered 500 (no data leaked)", "repro": "Map a variant to a channel id from another tenant." },
+        { "id": "KI-3-DEF-01", "status": "Verified", "severity": "high", "feature": "MKT-04", "title": "The webhook's order-line create carried tenantId inside a nested create and failed at runtime", "repro": "Send any signed Flipkart order webhook." },
+        { "id": "MKT-DEF-04", "status": "Verified", "severity": "high", "feature": "MKT-04", "title": "The Flipkart order pull invented a random order on every run", "repro": "Run the order pull twice and compare the orders." },
+        { "id": "MKT-DEF-05", "status": "Open", "severity": "low", "feature": "MKT-04", "title": "The order pull reads only the first page of Flipkart results", "repro": "Have more than one page of shipments waiting." },
+        { "id": "MKT-DEF-06", "status": "Open", "severity": "medium", "feature": "MKT-06", "title": "A Flipkart cancellation after dispatch is ignored; it needs a returns rule (D-17)", "repro": "Dispatch an order, then send its cancellation." }
       ],
       "blockers": []
     },
