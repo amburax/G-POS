@@ -3,6 +3,7 @@ import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
 import { db } from "@/server/db";
 import { logError } from "@/lib/safeLog";
 import { decryptSecret } from "@/server/commerce/crypto";
+import { applyChannelOrderEvent, classifyFlipkartEvent, fetchFlipkartOrder, logChannelOrderResult } from "@/server/commerce/channelOrders";
 
 export const runtime = "nodejs";
 
@@ -118,272 +119,44 @@ export async function POST(req: NextRequest) {
     }
 
     const { eventType, orderId, shipmentId } = rawPayload || {};
-    const tenantId = channel.tenantId;
 
     // Reject notifications without valid Flipkart order/shipment identifiers
     const targetOrderId = orderId || shipmentId;
-    if (!targetOrderId || typeof targetOrderId !== "string" || !targetOrderId.trim()) {
+    if (!targetOrderId || typeof targetOrderId !== "string" || !targetOrderId.trim() || targetOrderId.trim().length > 100) {
       return NextResponse.json({ error: "Missing mandatory Flipkart order/shipment identifier in notification" }, { status: 400 });
     }
-
     const extOrderId = targetOrderId.trim();
-    const idempotencyKey = `fk-webhook-${extOrderId}-${tenantId}`;
 
-    // Idempotency check: Don't duplicate if already processed
-    const existing = await db.order.findUnique({
-      where: {
-        tenantId_idempotencyKey: {
-          tenantId,
-          idempotencyKey,
-        },
-      },
+    // INV-RACE-01 / KI-3: the webhook never writes stock. A new order reserves stock through the
+    // reservation ledger, a cancellation releases it, and a dispatch becomes a Sale through createSale,
+    // which moves the stock through the stock ledger. A repeated delivery changes nothing.
+    const event = classifyFlipkartEvent(eventType);
+    if (event === "ignored") {
+      return NextResponse.json({ ok: true, message: "Event received; nothing to do for it." });
+    }
+
+    const result = await applyChannelOrderEvent({
+      channel,
+      externalOrderId: extOrderId,
+      event,
+      // The webhook is a nudge: lines and quantities come from the Seller API, never the notification.
+      loadLines: () => fetchFlipkartOrder(channel, extOrderId),
     });
-    if (existing) {
-      return NextResponse.json({ ok: true, status: "already_processed", orderNumber: existing.orderNumber });
+    await logChannelOrderResult(channel, extOrderId, "webhook", result);
+
+    switch (result.status) {
+      case "lines_unavailable":
+        // Retryable: Flipkart delivers the notification again later.
+        return NextResponse.json({ error: "Could not fetch the order from Flipkart; try again later" }, { status: 503 });
+      case "unmapped":
+        return NextResponse.json({ error: "No listings mapped to fulfill this marketplace order" }, { status: 400 });
+      case "setup_error":
+        return NextResponse.json({ error: result.reason }, { status: 500 });
+      case "duplicate":
+        return NextResponse.json({ ok: true, status: "already_processed", externalOrderId: extOrderId });
+      default:
+        return NextResponse.json({ ok: true, ...result, externalOrderId: extOrderId });
     }
-
-    // 2. Resolve store & owner user
-    const [store, ownerUser] = await Promise.all([
-      channel.storeId
-        ? db.store.findUnique({ where: { id: channel.storeId } })
-        : db.store.findFirst({ where: { tenantId, isDefault: true } }),
-      db.user.findFirst({ where: { tenantId, tenantRole: "OWNER" }, select: { id: true } }),
-    ]);
-
-    if (!store) {
-      return NextResponse.json({ error: "Store not found for inventory fulfillment" }, { status: 500 });
-    }
-
-    const createdByUserId = ownerUser?.id || "system";
-
-    // 3. Webhook acts as a nudge: fetch verified shipment/order data from Flipkart Seller API
-    // Using Flipkart Shipments API v3: GET https://api.flipkart.net/sellers/v3/shipments?orderIds={orderId}
-    let verifiedItems: Array<{ sellerSku: string; quantity: number; priceMinor: number }> = [];
-    let buyerName = "Flipkart Buyer";
-    let buyerCity = "Bengaluru";
-    let buyerState = "Karnataka";
-    let buyerPin = "560001";
-
-    const FLIPKART_API_BASE = process.env.FLIPKART_API_BASE || "https://api.flipkart.net/sellers";
-    const token = channel.accessTokenCipher ? decryptSecret(channel.accessTokenCipher) : null;
-
-    if (token) {
-      try {
-        const flipkartRes = await fetch(`${FLIPKART_API_BASE}/v3/shipments?orderIds=${encodeURIComponent(extOrderId)}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        });
-        if (flipkartRes.ok) {
-          const fkData = await flipkartRes.json();
-          const shipments = fkData?.shipments || [];
-          if (shipments.length > 0) {
-            const shipment = shipments[0];
-            const orderItems = shipment.orderItems || [];
-            for (const oi of orderItems) {
-              verifiedItems.push({
-                sellerSku: oi.sku || oi.sellerSku,
-                quantity: oi.quantity || 1,
-                priceMinor: Math.round((oi.priceComponents?.sellingPrice || 0) * 100),
-              });
-            }
-            if (shipment.deliveryAddress) {
-              buyerName = shipment.deliveryAddress.firstName || buyerName;
-              buyerCity = shipment.deliveryAddress.city || buyerCity;
-              buyerState = shipment.deliveryAddress.state || buyerState;
-              buyerPin = shipment.deliveryAddress.pincode || buyerPin;
-            }
-          }
-        } else {
-          logError(`Failed to fetch order from Flipkart API: ${flipkartRes.status} ${flipkartRes.statusText}`, {
-            correlationId,
-            extOrderId,
-          });
-        }
-      } catch (apiErr: any) {
-        logError(`Flipkart API fetch error for order ${extOrderId}: ${apiErr.message}`, { correlationId });
-      }
-    }
-
-    // Default UOM
-    const defaultUom = await db.uom.findFirst({ where: { tenantId } });
-    if (!defaultUom) {
-      return NextResponse.json({ error: "Default unit of measure missing" }, { status: 500 });
-    }
-
-    // Find or create external Flipkart customer
-    let customer = await db.customer.findFirst({
-      where: { tenantId, name: "Flipkart Marketplace Customer" },
-    });
-    if (!customer) {
-      customer = await db.customer.create({
-        data: {
-          tenantId,
-          name: "Flipkart Marketplace Customer",
-          phone: "9876543210",
-          email: "orders@flipkart.com",
-          isActive: true,
-        },
-      });
-    }
-
-    // Look up channel listings mapped to variant
-    const matchedListings = await db.channelListing.findMany({
-      where: {
-        channelId: channel.id,
-        status: { in: ["ACTIVE", "OUT_OF_STOCK"] },
-      },
-      include: { variant: true },
-    });
-
-    const orderItemsToCreate: Array<{
-      tenantId: string;
-      variantId: string;
-      uomId: string;
-      quantity: number;
-      fulfilledQuantity: number;
-      unitPriceMinor: number;
-      lineTotalMinor: number;
-      skuSnapshot: string;
-      nameSnapshot: string;
-      uomCodeSnapshot: string;
-    }> = [];
-
-    for (const item of verifiedItems) {
-      const found = matchedListings.find(
-        (l) => l.sellerSku === item.sellerSku || l.externalListingId === item.sellerSku || l.variant.sku === item.sellerSku
-      );
-      if (found) {
-        const qty = item.quantity;
-        const unitPrice = item.priceMinor || found.channelPriceMinor || found.variant.priceMinor;
-        orderItemsToCreate.push({
-          tenantId,
-          variantId: found.variantId,
-          uomId: defaultUom.id,
-          quantity: qty,
-          fulfilledQuantity: 0,
-          unitPriceMinor: unitPrice,
-          lineTotalMinor: unitPrice * qty,
-          skuSnapshot: found.variant.sku,
-          nameSnapshot: `[Flipkart FSN: ${found.externalListingId || found.sellerSku}] SKU: ${found.variant.sku}`,
-          uomCodeSnapshot: defaultUom.code,
-        });
-      }
-    }
-
-    // Fall back to first mapped listing if API didn't return item lines
-    if (orderItemsToCreate.length === 0 && matchedListings.length > 0) {
-      const first = matchedListings[0]!;
-      const unitPrice = first.channelPriceMinor || first.variant.priceMinor;
-      orderItemsToCreate.push({
-        tenantId,
-        variantId: first.variantId,
-        uomId: defaultUom.id,
-        quantity: 1,
-        fulfilledQuantity: 0,
-        unitPriceMinor: unitPrice,
-        lineTotalMinor: unitPrice,
-        skuSnapshot: first.variant.sku,
-        nameSnapshot: `[Flipkart FSN: ${first.externalListingId || first.sellerSku}] SKU: ${first.variant.sku}`,
-        uomCodeSnapshot: defaultUom.code,
-      });
-    }
-
-    if (orderItemsToCreate.length === 0) {
-      return NextResponse.json({ error: "No listings mapped to fulfill this marketplace order" }, { status: 400 });
-    }
-
-    // Handle ORDER_CREATED / SHIPMENT_CREATED
-    if (eventType === "ORDER_CREATED" || eventType === "SHIPMENT_CREATED" || !eventType) {
-
-      // Atomic reservation and order creation
-      const createdOrder = await db.$transaction(async (tx) => {
-        const updatedStore = await tx.store.update({
-          where: { id: store.id },
-          data: { nextOrderSeq: { increment: 1 } },
-          select: { code: true, nextOrderSeq: true },
-        });
-
-        const orderNumber = `${updatedStore.code}-FK-${String(updatedStore.nextOrderSeq).padStart(6, "0")}`;
-        const subtotalMinor = orderItemsToCreate.reduce((sum, i) => sum + i.lineTotalMinor, 0);
-
-        const newOrder = await tx.order.create({
-          data: {
-            tenantId,
-            storeId: store.id,
-            orderNumber,
-            customerId: customer.id,
-            status: "CONFIRMED",
-            currency: "INR",
-            subtotalMinor,
-            version: 1,
-            idempotencyKey,
-            createdByUserId,
-            confirmedAt: new Date(),
-            items: {
-              create: orderItemsToCreate,
-            },
-            addresses: {
-              create: [
-                {
-                  type: "SHIPPING",
-                  line1: "Flipkart Logistics Direct Delivery",
-                  line2: `Marketplace Order #${extOrderId}`,
-                  city: "Bengaluru",
-                  state: "Karnataka",
-                  postalCode: "560001",
-                  country: "India",
-                  contactName: customer?.name || "Flipkart Customer",
-                  contactPhone: customer?.phone || "9876543210",
-                },
-              ],
-            },
-          },
-        });
-
-        // Reserve stock: decrement physical stock level or mark stock movement
-        for (const it of orderItemsToCreate) {
-          const sl = await tx.stockLevel.findUnique({
-            where: {
-              storeId_variantId: {
-                storeId: store.id,
-                variantId: it.variantId,
-              },
-            },
-          });
-          if (sl) {
-            await tx.stockLevel.update({
-              where: { id: sl.id },
-              data: { quantity: Math.max(0, sl.quantity - it.quantity) },
-            });
-          }
-        }
-
-        return newOrder;
-      });
-
-      // Audit log
-      await db.commerceSyncLog.create({
-        data: {
-          tenantId,
-          channelId: channel.id,
-          type: "ORDERS_PULL",
-          status: "SUCCESS",
-          itemsCount: orderItemsToCreate.length,
-          details: `Webhook order ingested #${createdOrder.orderNumber} (Flipkart ID: ${extOrderId}). Stock auto-reserved.`,
-        },
-      });
-
-      return NextResponse.json({
-        ok: true,
-        orderNumber: createdOrder.orderNumber,
-        externalOrderId: extOrderId,
-        itemsCount: orderItemsToCreate.length,
-      });
-    }
-
-    return NextResponse.json({ ok: true, message: `Received event ${eventType}` });
   } catch (err) {
     logError("api:commerce:flipkart:webhook", err);
     return NextResponse.json({ error: "Internal webhook processor error" }, { status: 500 });
