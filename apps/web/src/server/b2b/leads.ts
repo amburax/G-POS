@@ -263,10 +263,12 @@ export async function convertLeadToOrder(params: {
     const orderNumber = `${updatedStore.code}-B2B-${String(updatedStore.nextOrderSeq).padStart(6, "0")}`;
     const idempotencyKey = `b2b-lead-${lead.id}-${params.tenantId}`;
 
+    // No tenantId on the lines: a nested create takes it from the order (it is part of the
+    // order relation's key), and Prisma rejects it as an unknown argument, which made every
+    // conversion fail for a tenant with any active variant.
     const itemsData = sampleVariant
       ? [
           {
-            tenantId: params.tenantId,
             variantId: sampleVariant.id,
             uomId: defaultUom.id,
             quantity: 10, // Wholesale minimum sample box
