@@ -1,5 +1,5 @@
 import type { ScannedItem, CatalogItem } from "@/client/pos/types";
-import type { CreateSaleRequest } from "@/client/pos/posApi";
+import type { QueuedBill, QueueStorage } from "@/client/pos/offlineQueue";
 
 /**
  * AMBURAX Offline POS Engine.
@@ -7,23 +7,11 @@ import type { CreateSaleRequest } from "@/client/pos/posApi";
  * Implements:
  * 1. IndexedDB transactional local database (`amburax_offline_pos`)
  * 2. Product/Variant offline cache with indexed barcode and SKU queries
- * 3. Durable Transaction Queue for offline sales
- * 4. Automatic background synchronization with replay & duplicate prevention
+ * 3. Durable storage for the offline checkout queue (logic in `offlineQueue.ts`)
  */
 
 const DB_NAME = "amburax_pos_offline_v1";
 const DB_VERSION = 1;
-
-export interface QueuedSale {
-  idempotencyKey: string;
-  request: CreateSaleRequest;
-  totalMinor: number;
-  itemCount: number;
-  createdAt: number;
-  status: "PENDING" | "SYNCING" | "FAILED";
-  lastError?: string;
-  retryCount: number;
-}
 
 export interface OfflineCatalogItem extends ScannedItem {
   category?: string | null;
@@ -133,62 +121,55 @@ class OfflinePosStore {
     });
   }
 
-  /** Enqueue a sale locally during offline / network drop */
-  async enqueueSale(queueItem: QueuedSale): Promise<void> {
+  /** The queued bill under this key, if any. */
+  async getQueuedBill(idempotencyKey: string): Promise<QueuedBill | undefined> {
     const db = await this.getDB();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction("queue", "readwrite");
-      const store = tx.objectStore("queue");
-      store.put(queueItem);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
-  /** Get all pending sales in queue */
-  async getQueuedSales(): Promise<QueuedSale[]> {
-    const db = await this.getDB();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction("queue", "readonly");
-      const store = tx.objectStore("queue");
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result as QueuedSale[]);
+      const req = db.transaction("queue", "readonly").objectStore("queue").get(idempotencyKey);
+      req.onsuccess = () => resolve((req.result as QueuedBill | undefined) ?? undefined);
       req.onerror = () => reject(req.error);
     });
   }
 
-  /** Remove or update queued sale after successful server replay */
-  async removeQueuedSale(idempotencyKey: string): Promise<void> {
+  /** Every queued bill: pending, failed and recently synced. */
+  async getQueuedBills(): Promise<QueuedBill[]> {
     const db = await this.getDB();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction("queue", "readwrite");
-      const store = tx.objectStore("queue");
-      store.delete(idempotencyKey);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      const req = db.transaction("queue", "readonly").objectStore("queue").getAll();
+      req.onsuccess = () => resolve((req.result as QueuedBill[]) ?? []);
+      req.onerror = () => reject(req.error);
     });
   }
 
-  /** Mark failure/retry metadata for a queued sale */
-  async markQueueFailure(idempotencyKey: string, errorMsg: string): Promise<void> {
+  /** Insert or replace. Resolves only once the write is durable (transaction complete). */
+  async putQueuedBill(bill: QueuedBill): Promise<void> {
     const db = await this.getDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction("queue", "readwrite");
-      const store = tx.objectStore("queue");
-      const req = store.get(idempotencyKey);
-      req.onsuccess = () => {
-        const item = req.result as QueuedSale | undefined;
-        if (item) {
-          item.status = "FAILED";
-          item.lastError = errorMsg;
-          item.retryCount = (item.retryCount ?? 0) + 1;
-          store.put(item);
-        }
-        resolve();
-      };
-      req.onerror = () => reject(req.error);
+      tx.objectStore("queue").put(bill);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error("Queue write aborted"));
+    });
+  }
+
+  async deleteQueuedBill(idempotencyKey: string): Promise<void> {
+    const db = await this.getDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("queue", "readwrite");
+      tx.objectStore("queue").delete(idempotencyKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
     });
   }
 }
 
 export const offlineStore = new OfflinePosStore();
+
+/** The offline checkout queue's storage in the browser: the `queue` store of this database. */
+export const indexedDbQueueStorage: QueueStorage = {
+  getAll: () => offlineStore.getQueuedBills(),
+  get: (key) => offlineStore.getQueuedBill(key),
+  put: (bill) => offlineStore.putQueuedBill(bill),
+  delete: (key) => offlineStore.deleteQueuedBill(key),
+};

@@ -5,6 +5,7 @@ import type { CompletionState } from "@/client/pos/completion";
 import { formatMinor } from "@/server/sales/saleTotals";
 import { Button, Chip, Kbd } from "./primitives";
 import { ErrorBanner } from "./ErrorBanner";
+import { OfflineSlipCard } from "@/client/pos/OfflineSlip";
 
 /**
  * What happened to the sale.
@@ -91,6 +92,8 @@ export function CompletionPanel({
           </p>
         </div>
       )}
+
+      {completion.phase === "queued" && <OfflineSlipCard bill={completion.bill} onNewBill={onNewBill} />}
 
       {completion.phase === "refused" && (
         <div className="space-y-4">

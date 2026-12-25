@@ -1,6 +1,7 @@
 import { isIndeterminate, type ApiResult } from "@/client/platform/apiClient";
 import { presentError, type PresentedError } from "@/client/platform/errorCatalog";
 import type { CompletedSale } from "@/client/pos/types";
+import type { QueuedBill } from "@/client/pos/offlineQueue";
 
 /**
  * Completing a sale: the one command on this screen that moves money.
@@ -56,12 +57,19 @@ export type CompletionState =
    * Repeated attempts all went unanswered. Still not a failure — the sale may exist. The
    * operator is told to check the sale history rather than to ring it up again.
    */
-  | { phase: "undetermined"; error: PresentedError };
+  | { phase: "undetermined"; error: PresentedError }
+  /**
+   * The till could not reach the server, so the bill was kept on this device (offline queue) and
+   * the cashier gets an offline slip. It has no bill number yet; the replay brings one.
+   */
+  | { phase: "queued"; bill: QueuedBill };
 
 export type CompletionAction =
   | { type: "submit" }
   | { type: "answered"; result: ApiResult<{ sale: CompletedSale; duplicate: boolean }> }
   | { type: "reconcile" }
+  /** The bill was stored in the offline queue instead of reaching the server. */
+  | { type: "queued"; bill: QueuedBill }
   | { type: "reset" };
 
 export const initialCompletionState: CompletionState = { phase: "idle" };
@@ -130,6 +138,13 @@ export function completionReducer(
       // is unknown, and that is the branch above.
       return { phase: "refused", error: presentError(result) };
     }
+
+    case "queued":
+      // Only a bill the till was trying to send (or could not confirm) can be queued.
+      if (state.phase !== "submitting" && state.phase !== "reconciling" && state.phase !== "unresolved") {
+        return state;
+      }
+      return { phase: "queued", bill: action.bill };
 
     case "reset":
       // A sale in flight is not abandoned by clearing the screen; the answer still matters.
