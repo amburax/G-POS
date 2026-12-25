@@ -75,6 +75,8 @@ export async function reserveLines(
   // Lock in a stable order so two reservations can't deadlock on the same variants.
   const lines = [...input.lines].filter((l) => l.quantity > 0).sort((a, b) => a.variantId.localeCompare(b.variantId));
   for (const line of lines) {
+    // The row lock comes before the availability count (INV-03): a second reservation for the same
+    // variant waits here until this one commits, then counts it.
     const onHand = await lockLevel(tx, input.tenantId, input.storeId, line.variantId);
     const reserved = await activeReserved(tx, input.tenantId, input.storeId, line.variantId, now);
     const available = Math.max(0, onHand - reserved);
@@ -166,11 +168,17 @@ export async function holdForCheckout(input: {
 /**
  * POS check: a sale may not take units reserved for someone else. Called inside the sale's
  * transaction before the stock goes down; does nothing where no reservation exists.
+ *
+ * Lock first, then count (INV-03 / GAP-09). Counting the reservations before taking the row lock,
+ * and skipping the lock when there were none, let a reservation commit between the count and the
+ * stock going down, so the sale and the reservation could both take the last unit. Holding the
+ * row lock from here to the sale's commit makes a concurrent reservation wait and then see the
+ * lower stock.
  */
 export async function assertSellable(tx: Client, input: { tenantId: string; storeId: string; variantId: string; quantity: number }) {
+  const onHand = await lockLevel(tx, input.tenantId, input.storeId, input.variantId);
   const reserved = await activeReserved(tx, input.tenantId, input.storeId, input.variantId);
   if (reserved === 0) return;
-  const onHand = await lockLevel(tx, input.tenantId, input.storeId, input.variantId);
   if (onHand - input.quantity < reserved) throw new ReservationShortError(input.variantId, Math.max(0, onHand - reserved));
 }
 
