@@ -206,7 +206,7 @@ describe("Flipkart webhook", () => {
     expect(sale.items).toHaveLength(1);
     expect(sale.items[0]).toMatchObject({ variantId: V, quantity: 2 });
     expect(sale.payments).toHaveLength(1);
-    expect(sale.payments[0]).toMatchObject({ method: "UPI", reference: "Flipkart OD1", amountMinor: sale.totalMinor });
+    expect(sale.payments[0]).toMatchObject({ method: "MARKETPLACE", reference: "Flipkart OD1", amountMinor: sale.totalMinor });
 
     const moves = await db.stockMovement.findMany({ where: { variantId: V, type: "SALE" } });
     expect(moves).toHaveLength(1);

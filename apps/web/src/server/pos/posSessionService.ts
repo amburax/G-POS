@@ -5,6 +5,7 @@ import { canSell } from "@/server/sales/sellingRoles";
 import { Capability } from "@/server/capability/capabilities";
 import { requireCapability } from "@/server/capability/capabilityService";
 import { derivePosDeviceStatus } from "@/server/pos/posDevice";
+import { checkQueuedBillsForClose } from "@/server/pos/queuedBillsGuard";
 
 /**
  * Shifts: a cashier opening a till, working it, and handing it over.
@@ -220,6 +221,10 @@ export async function closePosSession(params: {
   sessionId: string;
   closingNote?: string;
   correlationId: string;
+  /** Owner D-14: bills this till still holds offline, as the till counts them. */
+  unsentOfflineBills?: number | null;
+  /** Owner D-14: a manager's PIN allowing the close with those bills still unsent. */
+  queueOverride?: { approverUserId: string; pin: string } | null;
 }): Promise<ClosePosSessionResult> {
   const { tenantId } = params.actor;
 
@@ -245,6 +250,14 @@ export async function closePosSession(params: {
     return { status: "validation_error", field: "closingNote", reason: "That note is too long." };
   }
 
+  const queued = await checkQueuedBillsForClose({
+    tenantId,
+    storeId: session.storeId,
+    unsentOfflineBills: params.unsentOfflineBills,
+    override: params.queueOverride,
+  });
+  if (!queued.ok) return { status: "conflict", reason: queued.reason };
+
   const closed = await db.$transaction(async (tx) => {
     const updated = await tx.posSession.updateMany({
       where: { id: session.id, tenantId, closedAt: null },
@@ -269,7 +282,12 @@ export async function closePosSession(params: {
     userId: params.actor.userId,
     action: "PosSessionClosed",
     correlationId: params.correlationId,
-    metadata: { sessionId: session.id, posDeviceId: session.posDeviceId, onBehalf: !isOwnShift },
+    metadata: {
+      sessionId: session.id,
+      posDeviceId: session.posDeviceId,
+      onBehalf: !isOwnShift,
+      ...(queued.unsent > 0 ? { unsentOfflineBills: queued.unsent, queueOverrideApprovedByUserId: queued.approvedByUserId } : {}),
+    },
   });
 
   return { status: "ok", session: toView(closed) };

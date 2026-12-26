@@ -64,6 +64,19 @@ export default async function CommercePage() {
       include: {
         customer: { select: { name: true } },
         _count: { select: { items: true } },
+        // The marketplace side: Flipkart's ids and invoice number beside the G-POS bill (D-11, D-17).
+        channelOrders: {
+          take: 1,
+          select: {
+            id: true,
+            status: true,
+            externalOrderId: true,
+            externalInvoiceNumber: true,
+            saleId: true,
+            lastError: true,
+            sale: { select: { billNumber: true } },
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
       take: 25,
@@ -89,6 +102,13 @@ export default async function CommercePage() {
     createdAt: o.createdAt.toISOString(),
     customerName: o.customer?.name ?? "Flipkart Buyer",
     itemsCount: o._count.items,
+    channelOrderId: o.channelOrders[0]?.id ?? null,
+    channelStatus: o.channelOrders[0]?.status ?? null,
+    externalOrderId: o.channelOrders[0]?.externalOrderId ?? null,
+    externalInvoiceNumber: o.channelOrders[0]?.externalInvoiceNumber ?? null,
+    saleId: o.channelOrders[0]?.saleId ?? null,
+    billNumber: o.channelOrders[0]?.sale?.billNumber ?? null,
+    channelNote: o.channelOrders[0]?.lastError ?? null,
   }));
 
   // Serialize channel data for Client Component

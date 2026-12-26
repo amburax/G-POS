@@ -141,6 +141,8 @@ export async function POST(req: NextRequest) {
       event,
       // The webhook is a nudge: lines and quantities come from the Seller API, never the notification.
       loadLines: () => fetchFlipkartOrder(channel, extOrderId),
+      // Owner D-11: Flipkart's invoice number, kept beside the G-POS bill number when it is sent.
+      externalInvoiceNumber: typeof rawPayload?.invoiceNumber === "string" ? rawPayload.invoiceNumber : null,
     });
     await logChannelOrderResult(channel, extOrderId, "webhook", result);
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Wifi, WifiOff, RefreshCw, AlertTriangle } from "lucide-react";
-import { useOfflineQueue } from "./useOfflineQueue";
+import { fetchApprovers, useOfflineQueue } from "./useOfflineQueue";
 import { QueuedBillsDialog } from "./OfflineSlip";
 
 /**
@@ -70,6 +70,8 @@ export function OfflineIndicatorPill() {
         replaying={queue.replaying}
         onRetry={(key) => void queue.retry(key)}
         onSendNow={() => void queue.replayNow()}
+        onApprove={queue.approveAtPaidPrice}
+        loadApprovers={fetchApprovers}
       />
     </>
   );

@@ -576,6 +576,7 @@ export function SalesWorkspace({ page, summary, analytics, carriedParams, cashie
             <option value="CASH">Cash</option>
             <option value="UPI">UPI</option>
             <option value="CARD">Card</option>
+            <option value="MARKETPLACE">Marketplace</option>
           </select>
           <label htmlFor="sales-type" className="sr-only">
             Transaction type

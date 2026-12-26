@@ -8,7 +8,7 @@ import { ErpError } from "@/server/erp/errors";
 import type { ErpTransport } from "@/server/erp/transport";
 
 /** AMBURAX payment method → the ERPNext Mode of Payment that provisioning creates for it. */
-export const MODE_OF_PAYMENT = { CASH: "Cash", UPI: "UPI", CARD: "Credit Card" } as const;
+export const MODE_OF_PAYMENT = { CASH: "Cash", UPI: "UPI", CARD: "Credit Card", MARKETPLACE: "Wire Transfer" } as const;
 
 export interface SyncPaymentResult {
   paymentEntryId: string;

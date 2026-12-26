@@ -5,6 +5,8 @@ import { ArrowDownToLine, ArrowUpFromLine, Lock, Wallet } from "lucide-react";
 import { formatMinor } from "@/server/sales/saleTotals";
 import { buttonClass } from "../_components/ui";
 import { approveVarianceAction, closeCountAction, movementAction, setFloatAction, type CashActionState } from "./actions";
+import { useOfflineQueue } from "@/client/pos/useOfflineQueue";
+import { QueuedCloseGuard } from "@/client/pos/QueuedCloseGuard";
 
 const IDLE: CashActionState = { status: "idle" };
 const INPUT =
@@ -221,6 +223,8 @@ export function CloseCountForm({ sessionId, expected }: { sessionId: string; exp
     return { m, diff: Number.isFinite(c) ? c - expected[m] : null };
   });
   const mismatch = diffs.some((d) => d.diff !== null && d.diff !== 0);
+  // Owner D-14: offline bills this device still holds block the close unless a manager approves.
+  const queue = useOfflineQueue();
   return (
     <form action={action} className="space-y-3">
       <input type="hidden" name="sessionId" value={sessionId} />
@@ -272,6 +276,7 @@ export function CloseCountForm({ sessionId, expected }: { sessionId: string; exp
         )}
         <textarea name="note" rows={2} maxLength={500} required={mismatch} className={`${INPUT} mt-1 py-2`} />
       </label>
+      <QueuedCloseGuard unsent={queue.counts.unsent} />
       <button type="submit" disabled={pending} aria-busy={pending} className={`${buttonClass("primary")} amb-press w-full justify-center`}>
         <Lock aria-hidden="true" className="h-4 w-4" />
         {pending ? "Closing…" : "Close shift with this count"}

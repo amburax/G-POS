@@ -56,6 +56,9 @@ export async function POST(req: NextRequest) {
         appId: body.appId || "",
         appSecret: body.appSecret || "",
         storeId: body.storeId || resolved.context.storeId,
+        // Owner D-12 / D-15: chosen in the connect form.
+        stockScope: body.stockScope || undefined,
+        priceSource: body.priceSource || undefined,
       },
     });
 

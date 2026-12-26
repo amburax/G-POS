@@ -126,6 +126,14 @@ export async function closeCountAction(_prev: CashActionState, formData: FormDat
       sessionId,
       counted: { CASH: toMinor(formData.get("CASH")), UPI: toMinor(formData.get("UPI")), CARD: toMinor(formData.get("CARD")) },
       note: formData.get("note")?.toString() ?? null,
+      // Owner D-14: the offline bills this device still holds, and a manager's PIN to close anyway.
+      unsentOfflineBills: Number(formData.get("unsentOfflineBills") ?? 0) || 0,
+      queueOverride: formData.get("queueApproverUserId")
+        ? {
+            approverUserId: formData.get("queueApproverUserId")?.toString() ?? "",
+            pin: formData.get("queuePin")?.toString().trim() ?? "",
+          }
+        : null,
     }),
   );
 }

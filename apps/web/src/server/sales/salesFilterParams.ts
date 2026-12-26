@@ -9,7 +9,7 @@ import type { SalesFilters } from "./saleQueries";
  * would export rows they did not ask for.
  */
 
-export const SALES_PAYMENT_METHODS = ["CASH", "UPI", "CARD"] as const;
+export const SALES_PAYMENT_METHODS = ["CASH", "UPI", "CARD", "MARKETPLACE"] as const;
 type PaymentMethod = (typeof SALES_PAYMENT_METHODS)[number];
 const SALES_STATUSES = ["COMPLETED", "VOIDED"] as const;
 type SaleStatusFilter = (typeof SALES_STATUSES)[number];

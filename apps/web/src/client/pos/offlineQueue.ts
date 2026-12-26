@@ -333,6 +333,50 @@ export async function replayQueue(deps: {
   return summary;
 }
 
+/* ------------------------------------------------------------------ manager approval (D-13) */
+
+/** Refusals a manager may override by sending the bill at the prices the customer paid. */
+export const PRICE_APPROVABLE_CODES: readonly string[] = ["price_mismatch", "inactive_variant"];
+
+/** Was this bill refused for a changed price or a withdrawn item (owner D-13)? */
+export function needsPriceApproval(bill: QueuedBill): boolean {
+  return bill.status === "failed" && bill.lastError !== null && PRICE_APPROVABLE_CODES.includes(bill.lastError.code);
+}
+
+export type ApprovalOutcome = ReplayOutcome | { kind: "not_found" };
+
+/**
+ * Owner D-13: send one refused bill again, unchanged and under its own key, with an owner's or
+ * store manager's PIN approving the prices the customer paid. The PIN travels in this one request
+ * and is never written to the device: the stored request stays exactly as queued.
+ *
+ * A refused approval (wrong PIN, locked, not an approver) leaves the bill as it was, so the
+ * approval can be tried again; any other refusal is recorded on the bill like a replay's.
+ */
+export async function sendWithPriceApproval(deps: {
+  storage: QueueStorage;
+  send: (request: OfflineSaleRequest & { priceApproval: { approverUserId: string; pin: string } }) => Promise<SaleAnswer>;
+  now: () => number;
+  idempotencyKey: string;
+  approval: { approverUserId: string; pin: string };
+}): Promise<ApprovalOutcome> {
+  const bill = await deps.storage.get(deps.idempotencyKey);
+  if (!bill || bill.status !== "failed") return { kind: "not_found" };
+  let outcome: ReplayOutcome;
+  try {
+    outcome = classifyReplay(await deps.send({ ...bill.request, priceApproval: deps.approval }));
+  } catch {
+    outcome = { kind: "retry_later", error: { code: "network", message: "No answer from the server. Try again.", status: null } };
+  }
+  const attempts = bill.attempts + 1;
+  if (outcome.kind === "synced") {
+    await deps.storage.put({ ...bill, status: "synced", attempts, lastError: null, nextAttemptAt: 0, sale: outcome.sale, syncedAt: deps.now() });
+  } else if (outcome.kind === "rejected" && outcome.error.code !== "price_approval_refused") {
+    await deps.storage.put({ ...bill, attempts, lastError: outcome.error });
+  }
+  return outcome;
+}
+
 /** A person pressed Retry on a failed (or waiting) bill: back to pending, no backoff. */
 export async function markForRetry(storage: QueueStorage, idempotencyKey: string): Promise<boolean> {
   const bill = await storage.get(idempotencyKey);

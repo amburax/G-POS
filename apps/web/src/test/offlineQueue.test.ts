@@ -3,6 +3,8 @@ import {
   classifyReplay,
   enqueueBill,
   markForRetry,
+  needsPriceApproval,
+  sendWithPriceApproval,
   memoryQueueStorage,
   newQueuedBill,
   offlineEligibility,
@@ -267,5 +269,65 @@ describe("the completion machine and a queued bill", () => {
     expect(completionReducer({ phase: "queued", bill }, { type: "reset" })).toEqual({ phase: "idle" });
     // And a queued bill is not resubmitted by a stray F9.
     expect(completionReducer({ phase: "queued", bill }, { type: "submit" }).phase).toBe("queued");
+  });
+});
+
+describe("a refused bill sent at the price paid on a manager's PIN (owner D-13)", () => {
+  const approval = { approverUserId: "u-manager", pin: "2468" };
+  const refusedApproval: SaleAnswer = {
+    ok: false,
+    kind: "api",
+    status: 403,
+    code: "price_approval_refused",
+    message: "Wrong PIN. 4 tries left before it locks.",
+    correlationId: "cid",
+  };
+
+  async function refused() {
+    const storage = await seeded(["bill-aaaa0001"]);
+    await replayQueue({ storage, send: async () => priceChanged, now: () => 5_000 });
+    return storage;
+  }
+
+  it("is offered only for a changed price or a withdrawn item", async () => {
+    const storage = await refused();
+    const [bill] = await storage.getAll();
+    expect(needsPriceApproval(bill!)).toBe(true);
+    expect(needsPriceApproval({ ...bill!, lastError: { code: "invalid_session", message: "x", status: 409 } })).toBe(false);
+    expect(needsPriceApproval({ ...bill!, status: "pending" })).toBe(false);
+  });
+
+  it("sends the unchanged request with the approval once, and never stores the PIN", async () => {
+    const storage = await refused();
+    const send = vi.fn(async () => ok("LR-0042"));
+    const outcome = await sendWithPriceApproval({ storage, send, now: () => 9_000, idempotencyKey: "bill-aaaa0001", approval });
+    expect(outcome.kind).toBe("synced");
+    expect(send).toHaveBeenCalledWith({ ...request("bill-aaaa0001"), priceApproval: approval });
+    const [bill] = await storage.getAll();
+    expect(bill!.status).toBe("synced");
+    expect(bill!.sale?.billNumber).toBe("LR-0042");
+    expect(JSON.stringify(storage.dump())).not.toContain("2468");
+  });
+
+  it("keeps the bill waiting for approval after a wrong PIN, and records any other refusal", async () => {
+    const storage = await refused();
+    const wrong = await sendWithPriceApproval({ storage, send: async () => refusedApproval, now: () => 9_000, idempotencyKey: "bill-aaaa0001", approval });
+    expect(wrong.kind).toBe("rejected");
+    let [bill] = await storage.getAll();
+    expect(bill!.lastError?.code).toBe("price_mismatch");
+    expect(needsPriceApproval(bill!)).toBe(true);
+
+    const other: SaleAnswer = { ...refusedApproval, status: 409, code: "invalid_session", message: "That shift is closed." };
+    await sendWithPriceApproval({ storage, send: async () => other, now: () => 9_500, idempotencyKey: "bill-aaaa0001", approval });
+    [bill] = await storage.getAll();
+    expect(bill!.status).toBe("failed");
+    expect(bill!.lastError?.code).toBe("invalid_session");
+  });
+
+  it("does nothing for a bill that is not refused", async () => {
+    const storage = await seeded(["bill-aaaa0002"]);
+    const send = vi.fn(async () => ok("LR-0043"));
+    expect((await sendWithPriceApproval({ storage, send, now: () => 9_000, idempotencyKey: "bill-aaaa0002", approval })).kind).toBe("not_found");
+    expect(send).not.toHaveBeenCalled();
   });
 });

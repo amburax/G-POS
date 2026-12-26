@@ -37,6 +37,9 @@ interface ChannelData {
     lastSyncAt: string | null;
     lastError: string | null;
     createdAt: string;
+    /** Owner D-12 / D-15: chosen when the channel is set up. */
+    stockScope?: "LINKED_STORE" | "ALL_STORES";
+    priceSource?: "GPOS" | "MARKETPLACE";
     _count: {
       listings: number;
       syncLogs: number;
@@ -93,7 +96,24 @@ interface OrderData {
   customerName?: string;
   itemsCount: number;
   channelRef?: string;
+  /** The marketplace side (KI-3, owner D-11 / D-17). Absent for orders made before ChannelOrder. */
+  channelOrderId?: string | null;
+  channelStatus?: string | null;
+  externalOrderId?: string | null;
+  externalInvoiceNumber?: string | null;
+  saleId?: string | null;
+  billNumber?: string | null;
+  channelNote?: string | null;
 }
+
+const CHANNEL_STATUS_LABEL: Record<string, string> = {
+  RESERVED: "Stock reserved",
+  SHORT: "Stock short",
+  CANCELLED: "Cancelled",
+  DISPATCHED: "Dispatched, sale made",
+  RETURN_PENDING: "Coming back (return)",
+  RETURNED: "Returned",
+};
 
 export function CommerceClient(props: {
   initialChannels: ChannelData[];
@@ -120,6 +140,11 @@ export function CommerceClient(props: {
   const [appId, setAppId] = useState("");
   const [appSecret, setAppSecret] = useState("");
   const [channelName, setChannelName] = useState("");
+  // Owner D-12 / D-15: the user decides when filling in the Flipkart details. No default is picked.
+  const [stockScope, setStockScope] = useState<"" | "LINKED_STORE" | "ALL_STORES">("");
+  const [priceSource, setPriceSource] = useState<"" | "GPOS" | "MARKETPLACE">("");
+  const [receiving, setReceiving] = useState<string | null>(null);
+  const [orderNotes, setOrderNotes] = useState<Record<string, string>>({});
 
   // Map listing form state
   const [selectedVariantId, setSelectedVariantId] = useState("");
@@ -164,6 +189,10 @@ export function CommerceClient(props: {
   // Handle Connecting Flipkart Account
   async function handleConnectFlipkart(e: React.FormEvent) {
     e.preventDefault();
+    if (!stockScope || !priceSource) {
+      setMessage({ text: "Choose which stock to push to Flipkart and which price Flipkart sales are billed at.", type: "error" });
+      return;
+    }
     try {
       const res = await fetch("/api/v1/commerce/flipkart/channels", {
         method: "POST",
@@ -173,6 +202,8 @@ export function CommerceClient(props: {
           sellerId,
           appId,
           appSecret,
+          stockScope,
+          priceSource,
         }),
       });
       const data = await res.json();
@@ -191,6 +222,25 @@ export function CommerceClient(props: {
       }
     } catch {
       setMessage({ text: "Network error connecting account", type: "error" });
+    }
+  }
+
+  // Owner D-17: the parcel of an order cancelled or returned after dispatch is back.
+  async function handleReceiveReturn(channelOrderId: string) {
+    setReceiving(channelOrderId);
+    try {
+      const res = await fetch(`/api/v1/commerce/flipkart/orders/${encodeURIComponent(channelOrderId)}/receive-return`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setOrderNotes((n) => ({ ...n, [channelOrderId]: "Returned: stock is back and the credit note is made." }));
+        setMessage({ text: "Return received. Stock is back and the credit note is made.", type: "success" });
+      } else {
+        setMessage({ text: data?.error?.message || data?.message || "Could not receive the return.", type: "error" });
+      }
+    } catch {
+      setMessage({ text: "Network error receiving the return", type: "error" });
+    } finally {
+      setReceiving(null);
     }
   }
 
@@ -639,6 +689,16 @@ export function CommerceClient(props: {
                   </span>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                  <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Stock and price</span>
+                  <span className="font-semibold text-slate-800 mt-0.5 block">
+                    {currentChannel
+                      ? `${currentChannel.channel.stockScope === "LINKED_STORE" ? "This store" : "All stores"} · ${
+                          currentChannel.channel.priceSource === "MARKETPLACE" ? "Flipkart price" : "G-POS price"
+                        }`
+                      : "Not set"}
+                  </span>
+                </div>
+                <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
                   <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">App Auth</span>
                   <span className="font-semibold text-slate-800 font-mono mt-0.5 block truncate">
                     {currentChannel ? currentChannel.channel.appId : "None"}
@@ -934,6 +994,20 @@ export function CommerceClient(props: {
                           <span className="inline-block mt-0.5 rounded bg-sky-50 px-1.5 py-0.2 text-[10px] font-semibold text-sky-700 border border-sky-100">
                             Flipkart Inbound
                           </span>
+                          {ord.externalOrderId && (
+                            <div className="mt-1 text-[11px] text-slate-500">Flipkart order {ord.externalOrderId}</div>
+                          )}
+                          {/* Owner D-11: both records, G-POS bill number and Flipkart invoice number. */}
+                          {ord.billNumber && ord.saleId && (
+                            <a href={`/sales/${ord.saleId}`} className="block text-[11px] font-semibold text-sky-700 hover:underline">
+                              G-POS bill {ord.billNumber}
+                            </a>
+                          )}
+                          {ord.channelOrderId && (
+                            <div className="text-[11px] text-slate-500">
+                              Flipkart invoice {ord.externalInvoiceNumber ?? "not received yet"}
+                            </div>
+                          )}
                         </td>
                         <td className="px-5 py-3.5">
                           <div className="font-semibold text-slate-800">{ord.customerName}</div>
@@ -951,8 +1025,21 @@ export function CommerceClient(props: {
                         <td className="px-5 py-3.5">
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
                             <span className="size-1.5 rounded-full bg-emerald-500" />
-                            {ord.status}
+                            {ord.channelStatus ? (CHANNEL_STATUS_LABEL[ord.channelStatus] ?? ord.channelStatus) : ord.status}
                           </span>
+                          {(orderNotes[ord.channelOrderId ?? ""] ?? ord.channelNote) && (
+                            <p className="mt-1 max-w-56 text-[11px] text-slate-500">{orderNotes[ord.channelOrderId ?? ""] ?? ord.channelNote}</p>
+                          )}
+                          {ord.channelStatus === "RETURN_PENDING" && ord.channelOrderId && !orderNotes[ord.channelOrderId] && (
+                            <button
+                              type="button"
+                              onClick={() => handleReceiveReturn(ord.channelOrderId!)}
+                              disabled={receiving === ord.channelOrderId}
+                              className="mt-1.5 rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              {receiving === ord.channelOrderId ? "Receiving…" : "Parcel received back"}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -1110,6 +1197,70 @@ export function CommerceClient(props: {
                   className="mt-1 block w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/10"
                 />
               </div>
+
+              <fieldset className="space-y-1.5">
+                <legend className="font-semibold text-slate-700">Stock shown on Flipkart *</legend>
+                <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-2.5">
+                  <input
+                    type="radio"
+                    name="stockScope"
+                    value="LINKED_STORE"
+                    checked={stockScope === "LINKED_STORE"}
+                    onChange={() => setStockScope("LINKED_STORE")}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="block font-semibold text-slate-800">Only this store</span>
+                    <span className="block text-[11px] text-slate-500">Flipkart sees the stock of the store you are signed in to.</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-2.5">
+                  <input
+                    type="radio"
+                    name="stockScope"
+                    value="ALL_STORES"
+                    checked={stockScope === "ALL_STORES"}
+                    onChange={() => setStockScope("ALL_STORES")}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="block font-semibold text-slate-800">All stores</span>
+                    <span className="block text-[11px] text-slate-500">Flipkart sees the stock of every store added together.</span>
+                  </span>
+                </label>
+              </fieldset>
+
+              <fieldset className="space-y-1.5">
+                <legend className="font-semibold text-slate-700">Price on Flipkart bills *</legend>
+                <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-2.5">
+                  <input
+                    type="radio"
+                    name="priceSource"
+                    value="MARKETPLACE"
+                    checked={priceSource === "MARKETPLACE"}
+                    onChange={() => setPriceSource("MARKETPLACE")}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="block font-semibold text-slate-800">Flipkart's selling price</span>
+                    <span className="block text-[11px] text-slate-500">The G-POS bill uses the price the buyer paid on Flipkart.</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-2.5">
+                  <input
+                    type="radio"
+                    name="priceSource"
+                    value="GPOS"
+                    checked={priceSource === "GPOS"}
+                    onChange={() => setPriceSource("GPOS")}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="block font-semibold text-slate-800">G-POS price</span>
+                    <span className="block text-[11px] text-slate-500">The G-POS bill uses the catalogue price, as at the counter.</span>
+                  </span>
+                </label>
+              </fieldset>
 
               <div className="mt-6 flex justify-end gap-2.5 pt-2">
                 <button

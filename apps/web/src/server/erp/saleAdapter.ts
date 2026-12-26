@@ -291,6 +291,7 @@ export class ErpSaleAdapter {
         let mode = "Cash";
         if (p.method === "UPI") mode = "UPI";
         else if (p.method === "CARD") mode = "Credit Card";
+        else if (p.method === "MARKETPLACE") mode = "Wire Transfer"; // Flipkart settles to the bank (D-16)
         return {
           mode_of_payment: mode,
           amount: p.amountMinor / 100,

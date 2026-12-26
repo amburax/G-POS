@@ -75,6 +75,10 @@ const createSaleSchema = z.object({
   discountApproval: z
     .object({ approverUserId: z.string().trim().min(1).max(64), pin: z.string().regex(/^\d{4,6}$/) })
     .nullish(),
+  // Owner D-13: a manager's PIN sending an offline bill refused on sync at the prices paid.
+  priceApproval: z
+    .object({ approverUserId: z.string().trim().min(1).max(64), pin: z.string().regex(/^\d{4,6}$/) })
+    .nullish(),
   onAccountMinor: z.number().int().min(0).optional(),
   creditApproval: z
     .object({ approverUserId: z.string().trim().min(1).max(64), pin: z.string().regex(/^\d{4,6}$/) })
@@ -146,6 +150,7 @@ export async function POST(req: NextRequest) {
       discountMinor: parsed.data.discountMinor ?? 0,
       discountReason: parsed.data.discountReason ?? null,
       discountApproval: parsed.data.discountApproval ?? null,
+      priceApproval: parsed.data.priceApproval ?? null,
       payment: parsed.data.payment,
       payments: parsed.data.payments,
       onAccountMinor: parsed.data.onAccountMinor,
@@ -193,6 +198,14 @@ export async function POST(req: NextRequest) {
       case "discount_not_allowed":
         return apiError({
           code: "discount_not_allowed",
+          message: result.reason,
+          status: 403,
+          correlationId,
+        });
+
+      case "price_approval_refused":
+        return apiError({
+          code: "price_approval_refused",
           message: result.reason,
           status: 403,
           correlationId,

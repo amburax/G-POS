@@ -117,7 +117,7 @@ export interface SalesPage {
 export interface SalesFilters {
   query?: string;
   /** Tender filter. Matches a sale carrying at least one payment of this method. */
-  method?: "CASH" | "UPI" | "CARD";
+  method?: "CASH" | "UPI" | "CARD" | "MARKETPLACE";
   /** Status filter. */
   status?: "COMPLETED" | "VOIDED";
   /** Inclusive start of the range. */

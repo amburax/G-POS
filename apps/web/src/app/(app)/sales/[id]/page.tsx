@@ -35,6 +35,7 @@ import { formatMinor } from "@/server/sales/saleTotals";
 import { formatDateTime } from "../formatDateTime";
 import { gstTypeLabel } from "@/server/catalog/gstTaxTreatment";
 import { listApprovers } from "@/server/identity/approvalPin";
+import { db } from "@/server/db";
 
 /**
  * One bill, laid out as the Phase-2 reference: a header with the bill's actions, a summary
@@ -256,6 +257,10 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
 
   const isOwnerOrManager = ctx.context.tenantRole === "OWNER" || ctx.context.membershipRole === "STORE_MANAGER";
   const approvers = await listApprovers({ tenantId: ctx.context.tenantId, storeId: ctx.context.storeId }).catch(() => []);
+  // Owner D-11: a Flipkart sale keeps both records, this bill number and Flipkart's invoice number.
+  const marketplace = await db.channelOrder
+    .findFirst({ where: { saleId: sale.id, tenantId: ctx.context.tenantId }, select: { externalOrderId: true, externalInvoiceNumber: true } })
+    .catch(() => null);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const saleDay = new Date(sale.completedAt);
@@ -338,6 +343,12 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
                 <time dateTime={sale.completedAt.toISOString()} className="text-[11px] text-secondary">
                   {formatDateTime(sale.completedAt)}
                 </time>
+                {marketplace && (
+                  <p className="text-[11px] text-secondary">
+                    Flipkart order {marketplace.externalOrderId} · Flipkart invoice{" "}
+                    {marketplace.externalInvoiceNumber ?? "not received yet"}
+                  </p>
+                )}
               </div>
             </div>
             <dl className="flex flex-wrap items-start gap-x-10 gap-y-3 text-[11px]">

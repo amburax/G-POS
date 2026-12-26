@@ -58,11 +58,18 @@ export function openSession(
 export function closeSession(
   sessionId: string,
   closingNote?: string,
+  /** Owner D-14: offline bills this till still holds, and a manager's PIN allowing the close. */
+  queue?: { unsentOfflineBills: number; queueOverride: { approverUserId: string; pin: string } | null },
 ): Promise<ApiResult<{ session: PosSession }>> {
   return apiRequest(`/api/v1/pos/sessions/${encodeURIComponent(sessionId)}`, {
     method: "POST",
     // Free text about a handover. Never a counted drawer — no cash model exists.
-    body: closingNote ? { closingNote } : {},
+    body: {
+      ...(closingNote ? { closingNote } : {}),
+      ...(queue && queue.unsentOfflineBills > 0
+        ? { unsentOfflineBills: queue.unsentOfflineBills, ...(queue.queueOverride ? { queueOverride: queue.queueOverride } : {}) }
+        : {}),
+    },
   });
 }
 

@@ -78,7 +78,8 @@ export interface SaleLineInput {
 }
 
 export interface SalePaymentInput {
-  method: "CASH" | "UPI" | "CARD";
+  /** MARKETPLACE only from server code (a marketplace sale, owner D-16); the till API never sends it. */
+  method: "CASH" | "UPI" | "CARD" | "MARKETPLACE";
   /** Operator-typed UPI/card reference. Never a gateway token — no gateway is integrated. */
   amountMinor?: number;
   reference?: string;
@@ -115,6 +116,17 @@ export interface CreateSaleInput {
    * their PIN. Verified here; the request is never trusted to have checked it.
    */
   discountApproval?: { approverUserId: string; pin: string } | null;
+  /**
+   * Owner D-13: an owner or store manager approving, with their PIN, a bill the till took offline
+   * that the server refused for a changed price or a withdrawn item. The bill is then priced at
+   * what the customer paid (each line's unitPriceMinor), withdrawn items included. Verified here.
+   */
+  priceApproval?: { approverUserId: string; pin: string } | null;
+  /**
+   * Owner D-15: a marketplace sale billed at the marketplace's selling price. Set only by server
+   * code (createChannelSale), never from a request: each line's unitPriceMinor is used as sent.
+   */
+  marketplacePrices?: boolean;
   payment?: SalePaymentInput;
   payments?: SalePaymentInput[];
   onAccountMinor?: number;
@@ -150,6 +162,8 @@ export type CreateSaleResult =
   | { status: "discount_unavailable" }
   /** The discount is over the cashier's limit, or has no reason. */
   | { status: "discount_not_allowed"; reason: string }
+  /** A price approval (D-13) whose approver or PIN was not accepted. */
+  | { status: "price_approval_refused"; reason: string }
   /** The named shift is closed, another cashier's, or another store's. */
   | { status: "invalid_session"; reason: string }
   /** The tenant does not have the RETAIL business module switched on. Not a permission failure. */
@@ -384,13 +398,48 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
     pendingByVariant.set(pc.variantId, list);
   }
 
+  // Owner D-13 / D-15: lines priced as sent, on a manager's PIN (an offline bill refused on sync)
+  // or from a marketplace order. Anything else is priced from the catalogue below.
+  let priceApprover: string | null = null;
+  if (input.priceApproval) {
+    const approval = input.priceApproval;
+    if (!approval.approverUserId || !approval.pin) {
+      return { status: "price_approval_refused", reason: "Choose who approves and type their PIN." };
+    }
+    const verdict = await verifyApprovalPin({
+      tenantId: input.tenantId,
+      storeId: store.id,
+      approverUserId: approval.approverUserId,
+      pin: approval.pin,
+    });
+    if (verdict.status === "locked") {
+      return { status: "price_approval_refused", reason: "That approver's PIN is locked after too many wrong tries. Try again in 15 minutes." };
+    }
+    if (verdict.status === "wrong_pin") {
+      return {
+        status: "price_approval_refused",
+        reason: `Wrong PIN. ${verdict.attemptsLeft} ${verdict.attemptsLeft === 1 ? "try" : "tries"} left before it locks.`,
+      };
+    }
+    if (verdict.status !== "ok") {
+      return { status: "price_approval_refused", reason: "That person can't approve prices in this store." };
+    }
+    priceApprover = approval.approverUserId;
+  }
+  const acceptSentPrices = priceApprover !== null || input.marketplacePrices === true;
+  if (acceptSentPrices && input.lines.some((l) => !Number.isSafeInteger(l.unitPriceMinor) || (l.unitPriceMinor ?? 0) <= 0)) {
+    return { status: "validation_error", reason: "Every line needs the price the customer paid." };
+  }
+
   // GST types (owner B3, 2026-10-16): a bill may mix TAXABLE lines with EXEMPT, NIL_RATED,
   // ZERO_RATED and NON_GST lines, in a GST-registered business too. Only TAXABLE lines carry GST;
   // the others are priced at zero tax below. UNSPECIFIED is still refused — someone must decide.
   for (const id of variantIds) {
     const variant = byId.get(id);
     if (!variant) return { status: "unknown_variant", variantId: id };
-    if (!variant.isActive) return { status: "inactive_variant", variantId: id };
+    // An approved offline bill or a marketplace order was already paid for: a withdrawn item on it
+    // is still billed (D-13). Everywhere else a withdrawn item can't be sold.
+    if (!variant.isActive && !acceptSentPrices) return { status: "inactive_variant", variantId: id };
     if (variant.taxTreatment === "UNSPECIFIED") {
       return { status: "unresolved_tax_treatment", variantId: id };
     }
@@ -399,6 +448,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
   // A line's unitPriceMinor only selects a batch: it must be the variant's current price or one
   // of its pending (new batch) prices. Anything else is refused, never quietly repriced.
   for (const line of input.lines) {
+    if (acceptSentPrices) break;
     if (line.unitPriceMinor === undefined || line.unitPriceMinor === null) continue;
     const variant = byId.get(line.variantId)!;
     const pending = pendingByVariant.get(line.variantId) ?? [];
@@ -415,6 +465,7 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
   // --- Authoritative pricing -------------------------------------------------------
   // Prices and tax rates come from the variant rows or authorized Multi-MRP batch options.
   const resolvedBatchChoices: ("old" | "new")[] = [];
+  const priceOverrides: { variantId: string; sentPriceMinor: number; catalogPriceMinor: number }[] = [];
 
   const priced: PricedLine[] = input.lines.map((line) => {
     const variant = byId.get(line.variantId)!;
@@ -433,6 +484,13 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
     } else if (line.batchChoice === "old" || (line.unitPriceMinor && line.unitPriceMinor === variant.priceMinor)) {
       unitPrice = variant.priceMinor;
       choice = "old";
+    }
+
+    // D-13 / D-15: the price the customer paid, approved or from the marketplace, replaces the
+    // catalogue price. Recorded in the audit entry below whenever it differs.
+    if (acceptSentPrices && line.unitPriceMinor && line.unitPriceMinor !== unitPrice) {
+      priceOverrides.push({ variantId: line.variantId, sentPriceMinor: line.unitPriceMinor, catalogPriceMinor: unitPrice });
+      unitPrice = line.unitPriceMinor;
     }
 
     resolvedBatchChoices.push(choice);
@@ -893,6 +951,12 @@ export async function createSale(input: CreateSaleInput): Promise<CreateSaleResu
             : {}),
           // Udhar given to a customer whose phone isn't verified, on this person's PIN.
           ...(creditApprover ? { udharApprovedByUserId: creditApprover, udharApprovalReason: "phone not verified" } : {}),
+          // D-13: an offline bill refused on sync, sent at the prices paid on this person's PIN.
+          ...(priceApprover
+            ? { pricesApprovedByUserId: priceApprover, priceApprovalReason: "offline bill refused on sync (D-13)", priceOverrides }
+            : {}),
+          // D-15: a marketplace sale billed at the marketplace's price.
+          ...(input.marketplacePrices && priceOverrides.length > 0 ? { pricedFrom: "marketplace order (D-15)", priceOverrides } : {}),
         },
       });
 

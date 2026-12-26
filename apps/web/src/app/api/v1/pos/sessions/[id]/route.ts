@@ -17,7 +17,14 @@ export const runtime = "nodejs";
  * shift ended, not that a drawer was counted. Cash reconciliation does not exist yet and is not
  * implied here.
  */
-const closeSchema = z.object({ closingNote: z.string().trim().max(500).optional() });
+const closeSchema = z.object({
+  closingNote: z.string().trim().max(500).optional(),
+  // Owner D-14: offline bills this till still holds, and a manager's PIN allowing the close anyway.
+  unsentOfflineBills: z.number().int().min(0).max(100_000).optional(),
+  queueOverride: z
+    .object({ approverUserId: z.string().trim().min(1).max(64), pin: z.string().regex(/^\d{4,6}$/) })
+    .nullish(),
+});
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const correlationId = req.headers.get("x-correlation-id") ?? randomUUID();
@@ -36,7 +43,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!parsed.success) {
     return apiError({
       code: "validation_error",
-      message: "That note is too long.",
+      message: parsed.error.issues[0]?.path[0] === "queueOverride" ? "Choose who approves and type their 4-6 digit PIN." : "That note is too long.",
       status: 400,
       correlationId,
     });
@@ -57,6 +64,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       sessionId: id,
       closingNote: parsed.data.closingNote,
       correlationId,
+      unsentOfflineBills: parsed.data.unsentOfflineBills,
+      queueOverride: parsed.data.queueOverride ?? null,
     });
 
     if (result.status !== "ok") return posSessionErrorResponse(result, correlationId);

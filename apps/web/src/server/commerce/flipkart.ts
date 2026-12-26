@@ -22,6 +22,10 @@ export interface FlipkartAccountInput {
   appId: string;
   appSecret: string;
   storeId?: string | null;
+  /** Owner D-12: push only the linked store's stock, or all stores'. Kept as is when omitted. */
+  stockScope?: "LINKED_STORE" | "ALL_STORES";
+  /** Owner D-15: bill marketplace sales at G-POS prices or Flipkart's. Kept as is when omitted. */
+  priceSource?: "GPOS" | "MARKETPLACE";
 }
 
 export interface MapListingInput {
@@ -114,8 +118,21 @@ export async function upsertFlipkartAccount(params: {
     throw err;
   }
 
+  const { stockScope, priceSource } = params.input;
+  if (stockScope !== undefined && stockScope !== "LINKED_STORE" && stockScope !== "ALL_STORES") {
+    return { status: "error", reason: "Choose which stock to push to Flipkart." };
+  }
+  if (priceSource !== undefined && priceSource !== "GPOS" && priceSource !== "MARKETPLACE") {
+    return { status: "error", reason: "Choose which price Flipkart sales are billed at." };
+  }
+
   // Verify or resolve default store if storeId not provided
   let storeId = params.input.storeId || null;
+  if (storeId) {
+    // The linked store must be this business's own.
+    const own = await db.store.findFirst({ where: { id: storeId, tenantId: params.tenantId }, select: { id: true } });
+    if (!own) return { status: "error", reason: "That store was not found." };
+  }
   if (!storeId) {
     const defaultStore = await db.store.findFirst({
       where: { tenantId: params.tenantId, isDefault: true },
@@ -141,6 +158,8 @@ export async function upsertFlipkartAccount(params: {
       appSecretCipher: secretCipher,
       storeId,
       isActive: true,
+      ...(stockScope ? { stockScope } : {}),
+      ...(priceSource ? { priceSource } : {}),
     },
     update: {
       name,
@@ -149,6 +168,8 @@ export async function upsertFlipkartAccount(params: {
       storeId,
       isActive: true,
       lastError: null,
+      ...(stockScope ? { stockScope } : {}),
+      ...(priceSource ? { priceSource } : {}),
     },
   });
 
@@ -284,6 +305,17 @@ export async function syncFlipkartInventory(params: {
     return { status: "error", reason: "Channel not found." };
   }
 
+  // Owner D-12: the channel's choice. LINKED_STORE counts only the store linked to the channel
+  // (the default store when none is linked); ALL_STORES counts every store.
+  let scopeStoreId: string | null = null;
+  if (channel.stockScope === "LINKED_STORE") {
+    scopeStoreId =
+      channel.storeId ??
+      (await db.store.findFirst({ where: { tenantId: params.tenantId, isDefault: true }, select: { id: true } }))?.id ??
+      null;
+    if (!scopeStoreId) return { status: "error", reason: "Link a store to this channel before pushing its stock." };
+  }
+
   // OUT_OF_STOCK is included: it is what this sync itself sets at zero stock, and a listing left
   // out of later syncs would stay at zero on Flipkart after a restock.
   const listings = await db.channelListing.findMany({
@@ -291,7 +323,7 @@ export async function syncFlipkartInventory(params: {
     include: {
       variant: {
         include: {
-          stockLevels: true,
+          stockLevels: scopeStoreId ? { where: { storeId: scopeStoreId } } : true,
         },
       },
     },
@@ -306,6 +338,7 @@ export async function syncFlipkartInventory(params: {
         where: {
           tenantId: params.tenantId,
           variantId: { in: [...new Set(listings.map((l) => l.variantId))] },
+          ...(scopeStoreId ? { storeId: scopeStoreId } : {}),
           status: "ACTIVE",
           OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
         },
@@ -417,11 +450,12 @@ export async function pullFlipkartOrders(params: {
         externalOrderId: parsed.externalOrderId,
         event: filter.event,
         loadLines: async () => (parsed.lines.length > 0 ? { lines: parsed.lines, buyer: parsed.buyer } : null),
+        externalInvoiceNumber: parsed.invoiceNumber,
       });
       await logChannelOrderResult(channel, parsed.externalOrderId, "pull", result);
       if (result.status === "reserved" || result.status === "short") counts.ordersCount++;
       if (result.status === "dispatched") counts.dispatched++;
-      if (result.status === "cancelled") counts.cancelled++;
+      if (result.status === "cancelled" || result.status === "return_pending") counts.cancelled++;
       if (result.status === "sale_refused" || result.status === "unmapped" || result.status === "lines_unavailable" || result.status === "setup_error") counts.failed++;
     }
   }

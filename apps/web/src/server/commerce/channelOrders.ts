@@ -3,6 +3,7 @@ import { Prisma, type ChannelOrder, type CommerceChannel } from "@prisma/client"
 import { db } from "@/server/db";
 import { releaseSource, reserveLines, ReservationShortError } from "@/server/inventory/reservations";
 import { createSale, type CreateSaleResult } from "@/server/sales/saleService";
+import { createReturn, ReturnDomainError } from "@/server/sales/returnService";
 import { decryptSecret, encryptSecret } from "./crypto";
 
 /**
@@ -16,11 +17,18 @@ import { decryptSecret, encryptSecret } from "./crypto";
  *   which takes the stock out through the stock ledger. A replay finds the order already
  *   dispatched, and createSale's idempotency key would return the same sale regardless.
  *
+ * - Cancelled or returned after dispatch (owner D-17, the standard RTO rule): the order waits as
+ *   RETURN_PENDING. When a person receives the parcel back, the sale is returned in full: stock goes
+ *   back and a credit note is made, refunded to the marketplace method. Nothing moves before that.
+ *
+ * Every marketplace sale keeps both numbers (owner D-11): the G-POS bill number (our record, CAP-02
+ * numbering untouched) and Flipkart's invoice number on the ChannelOrder (Flipkart's record).
+ *
  * The same event delivered twice, or seen by both the webhook and a pull, changes nothing the
  * second time: the ChannelOrder's unique key decides, and every step claims the row by status.
  */
 
-export type ChannelOrderEvent = "created" | "cancelled" | "dispatched" | "ignored";
+export type ChannelOrderEvent = "created" | "cancelled" | "dispatched" | "returned" | "ignored";
 
 export interface ChannelOrderLine {
   sellerSku: string;
@@ -46,8 +54,9 @@ export function classifyFlipkartEvent(raw: unknown): ChannelOrderEvent {
   if (raw === undefined || raw === null || raw === "") return "created";
   if (typeof raw !== "string") return "ignored";
   const e = raw.trim().toUpperCase().replace(/[^A-Z]+/g, "_");
+  // A return (customer return or RTO) that is itself cancelled means the parcel stays delivered.
+  if (e.includes("RETURN") || /(^|_)RTO(_|$)/.test(e)) return e.includes("CANCEL") ? "ignored" : "returned";
   if (e.includes("CANCEL")) return "cancelled";
-  if (e.includes("RETURN")) return "ignored";
   if (/(^|_)(DISPATCHED|SHIPPED|DELIVERED)$/.test(e)) return "dispatched";
   if (
     /(^|_)(CREATED|APPROVED|PACKED|READY_TO_DISPATCH|PACKING_IN_PROGRESS|FORM_FAILED)$/.test(e) ||
@@ -60,7 +69,13 @@ export function classifyFlipkartEvent(raw: unknown): ChannelOrderEvent {
 }
 
 /** One Flipkart shipment (Shipments API v3) as order id, lines and buyer. Malformed lines are dropped. */
-export function parseFlipkartShipment(shipment: unknown): { externalOrderId: string | null; lines: ChannelOrderLine[]; buyer: FlipkartBuyer } {
+export function parseFlipkartShipment(shipment: unknown): {
+  externalOrderId: string | null;
+  lines: ChannelOrderLine[];
+  buyer: FlipkartBuyer;
+  /** Flipkart's invoice number, once Flipkart has generated it (owner D-11). */
+  invoiceNumber: string | null;
+} {
   const s = (shipment ?? {}) as Record<string, any>;
   const items: any[] = Array.isArray(s.orderItems) ? s.orderItems : [];
   const rawId = items[0]?.orderId ?? s.orderId ?? s.shipmentId;
@@ -75,7 +90,14 @@ export function parseFlipkartShipment(shipment: unknown): { externalOrderId: str
   }
   const a = (s.deliveryAddress ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 100) : null);
-  return { externalOrderId, lines, buyer: { name: str(a.firstName), city: str(a.city), state: str(a.state), pincode: str(a.pincode) } };
+  const invoices: any[] = Array.isArray(s.invoices) ? s.invoices : [];
+  const invoiceNumber = str(s.invoiceNumber ?? s.invoice?.invoiceNumber ?? invoices[0]?.invoiceNumber ?? items[0]?.invoiceNumber);
+  return {
+    externalOrderId,
+    lines,
+    buyer: { name: str(a.firstName), city: str(a.city), state: str(a.state), pincode: str(a.pincode) },
+    invoiceNumber,
+  };
 }
 
 export function flipkartApiBase() {
@@ -119,7 +141,7 @@ export async function getFlipkartAccessToken(
 export async function fetchFlipkartOrder(
   channel: Parameters<typeof getFlipkartAccessToken>[0],
   externalOrderId: string,
-): Promise<{ lines: ChannelOrderLine[]; buyer: FlipkartBuyer } | null> {
+): Promise<{ lines: ChannelOrderLine[]; buyer: FlipkartBuyer; invoiceNumber: string | null } | null> {
   const token = await getFlipkartAccessToken(channel);
   if (!token) return null;
   const res = await fetch(`${flipkartApiBase()}/v3/shipments?orderIds=${encodeURIComponent(externalOrderId)}`, {
@@ -130,12 +152,14 @@ export async function fetchFlipkartOrder(
   const shipments = Array.isArray(body?.shipments) ? body!.shipments : [];
   const lines: ChannelOrderLine[] = [];
   let buyer: FlipkartBuyer = {};
+  let invoiceNumber: string | null = null;
   for (const s of shipments) {
     const parsed = parseFlipkartShipment(s);
     lines.push(...parsed.lines);
     if (!buyer.city) buyer = parsed.buyer;
+    invoiceNumber ??= parsed.invoiceNumber;
   }
-  return lines.length > 0 ? { lines, buyer } : null;
+  return lines.length > 0 ? { lines, buyer, invoiceNumber } : null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -177,6 +201,7 @@ async function receiveChannelOrder(
   externalOrderId: string,
   lines: ChannelOrderLine[],
   buyer: FlipkartBuyer,
+  externalInvoiceNumber: string | null,
 ): Promise<ReceiveResult> {
   const key = { tenantId_channelId_externalOrderId: { tenantId: channel.tenantId, channelId: channel.id, externalOrderId } };
   const existing = await db.channelOrder.findUnique({ where: key });
@@ -273,6 +298,7 @@ async function receiveChannelOrder(
           orderId: order.id,
           status: reserve ? "RESERVED" : "SHORT",
           lastError: shortNote,
+          externalInvoiceNumber,
         },
       });
       if (reserve) {
@@ -323,17 +349,17 @@ function refusal(result: Exclude<CreateSaleResult, { status: "ok" }>): string {
 }
 
 /**
- * The one place a marketplace order becomes a Sale (KI-3; owner D-02: at dispatch). Kept small and
- * on its own because the Owner is deciding whether these sales should carry Flipkart's invoice
- * number; until then createSale numbers the bill as usual (CAP-02 untouched).
+ * The one place a marketplace order becomes a Sale (KI-3; owner D-02: at dispatch).
  *
- * Choices, within the existing enums and models:
- * - Payment: one UPI payment for the bill total, referenced "Flipkart <order id>". PaymentMethod has
- *   only CASH, UPI and CARD; Flipkart pays out to the bank, never into the drawer, and UPI is the
- *   bank-settled, non-cash method. offTill keeps the sale out of every till shift's count.
+ * - Number: createSale numbers the bill as usual (CAP-02 untouched). Flipkart's own invoice number
+ *   is kept on the ChannelOrder beside it (owner D-11: both records).
+ * - Payment: one MARKETPLACE payment for the bill total, referenced "Flipkart <order id>" (owner
+ *   D-16): Flipkart collects from the buyer and settles to the bank later, never into a drawer.
+ *   offTill keeps the sale out of every till shift's count.
+ * - Price: the channel's choice (owner D-15). GPOS prices from the catalogue, as at the till;
+ *   MARKETPLACE bills each line at Flipkart's selling price recorded on the Order line.
  * - Seller: the tenant owner. createSale needs a real user who may sell, and there is no system user.
  * - Customer: the tenant's "Flipkart Marketplace Customer", the record the Order already names.
- * - Price: createSale prices from the catalogue, as at the till; Flipkart's price stays on the Order.
  */
 export async function createChannelSale(
   tx: Prisma.TransactionClient,
@@ -344,7 +370,9 @@ export async function createChannelSale(
     externalOrderId: string;
     sellerUserId: string;
     customerId: string | null;
-    lines: { variantId: string; quantity: number }[];
+    lines: { variantId: string; quantity: number; unitPriceMinor?: number }[];
+    /** Owner D-15: bill at the marketplace's price (each line's unitPriceMinor) instead of the catalogue's. */
+    marketplacePrices?: boolean;
   },
 ) {
   const result = await createSale({
@@ -355,8 +383,11 @@ export async function createChannelSale(
     customerId: input.customerId,
     // Deterministic per channel order: a replayed dispatch returns this sale, never a second one.
     idempotencyKey: `flipkart-dispatch:${input.channelId}:${input.externalOrderId}`,
-    lines: input.lines,
-    payment: { method: "UPI", reference: `Flipkart ${input.externalOrderId}`.slice(0, 100) },
+    lines: input.marketplacePrices
+      ? input.lines
+      : input.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
+    marketplacePrices: input.marketplacePrices === true,
+    payment: { method: "MARKETPLACE", reference: `Flipkart ${input.externalOrderId}`.slice(0, 100) },
     offTill: true,
     correlationId: randomUUID(),
   });
@@ -367,6 +398,11 @@ export async function createChannelSale(
 async function dispatchChannelOrder(channel: ChannelRef, co: ChannelOrder) {
   const setup = await resolveSetup(channel);
   if ("error" in setup) return { status: "setup_error" as const, reason: setup.error };
+  const settings = await db.commerceChannel.findFirst({
+    where: { id: co.channelId, tenantId: co.tenantId },
+    select: { priceSource: true },
+  });
+  const marketplacePrices = settings?.priceSource === "MARKETPLACE";
   try {
     const sale = await db.$transaction(async (tx) => {
       // Claim by status: a concurrent or replayed dispatch waits here, then matches nothing.
@@ -379,7 +415,11 @@ async function dispatchChannelOrder(channel: ChannelRef, co: ChannelOrder) {
       await releaseSource(tx, { tenantId: co.tenantId, source: "ORDER", sourceId: co.orderId, reason: "Dispatched on Flipkart", consumed: true });
       const order = await tx.order.findFirstOrThrow({
         where: { id: co.orderId, tenantId: co.tenantId },
-        select: { storeId: true, customerId: true, items: { select: { id: true, variantId: true, quantity: true } } },
+        select: {
+          storeId: true,
+          customerId: true,
+          items: { select: { id: true, variantId: true, quantity: true, unitPriceMinor: true } },
+        },
       });
       const sale = await createChannelSale(tx, {
         tenantId: co.tenantId,
@@ -388,7 +428,8 @@ async function dispatchChannelOrder(channel: ChannelRef, co: ChannelOrder) {
         externalOrderId: co.externalOrderId,
         sellerUserId: setup.ownerUserId,
         customerId: order.customerId ?? setup.customerId,
-        lines: order.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
+        lines: order.items.map((i) => ({ variantId: i.variantId, quantity: i.quantity, unitPriceMinor: i.unitPriceMinor })),
+        marketplacePrices,
       });
       await tx.channelOrder.update({ where: { id: co.id }, data: { saleId: sale.id } });
       for (const item of order.items) {
@@ -426,8 +467,102 @@ async function cancelChannelOrder(co: ChannelOrder) {
     : { status: "unchanged" as const, channelOrderId: co.id, reason: "Already dispatched or cancelled." };
 }
 
+/**
+ * Owner D-17: cancelled or returned on the marketplace after dispatch. The parcel is coming back;
+ * nothing moves until a person receives it (receiveChannelReturn).
+ */
+async function markReturnPending(co: ChannelOrder, why: "cancelled" | "returned") {
+  const claimed = await db.channelOrder.updateMany({
+    where: { id: co.id, tenantId: co.tenantId, status: "DISPATCHED" },
+    data: {
+      status: "RETURN_PENDING",
+      returnPendingAt: new Date(),
+      lastError:
+        why === "cancelled"
+          ? "Cancelled on Flipkart after dispatch. Receive the parcel back to return the stock and make the credit note."
+          : "Returned on Flipkart. Receive the parcel back to return the stock and make the credit note.",
+    },
+  });
+  return claimed.count > 0
+    ? { status: "return_pending" as const, channelOrderId: co.id }
+    : { status: "unchanged" as const, channelOrderId: co.id, reason: "Already waiting for the parcel or returned." };
+}
+
+export type ReceiveChannelReturnResult =
+  | { status: "returned"; channelOrderId: string; saleReturnId: string; refundMinor: number; duplicate: boolean }
+  | { status: "not_found" }
+  | { status: "error"; reason: string };
+
+/**
+ * Owner D-17: the parcel of an order cancelled or returned after dispatch came back. The sale is
+ * returned in full through createReturn (stock back into the sale's store, a credit note), and the
+ * refund is recorded against the marketplace method: Flipkart takes it off its next settlement.
+ * Safe to repeat: the return's key is fixed per channel order.
+ */
+export async function receiveChannelReturn(input: {
+  tenantId: string;
+  channelOrderId: string;
+  actor: { userId: string; tenantRole: "OWNER" | "STAFF"; membershipRole: string | null };
+}): Promise<ReceiveChannelReturnResult> {
+  const co = await db.channelOrder.findFirst({ where: { id: input.channelOrderId, tenantId: input.tenantId } });
+  if (!co) return { status: "not_found" };
+  if (co.status === "RETURNED" && co.saleReturnId) {
+    return { status: "returned", channelOrderId: co.id, saleReturnId: co.saleReturnId, refundMinor: 0, duplicate: true };
+  }
+  if (co.status !== "RETURN_PENDING" || !co.saleId) {
+    return { status: "error", reason: "Only an order cancelled or returned after dispatch can be received back." };
+  }
+  const sale = await db.sale.findFirst({
+    where: { id: co.saleId, tenantId: input.tenantId },
+    select: { id: true, storeId: true, items: { select: { id: true, quantity: true, lineTotalMinor: true, lineDiscountMinor: true } } },
+  });
+  if (!sale) return { status: "error", reason: "The sale for this order was not found." };
+  const returned = await db.saleReturnItem.groupBy({
+    by: ["originalSaleItemId"],
+    where: { originalSaleItemId: { in: sale.items.map((i) => i.id) } },
+    _sum: { quantity: true },
+  });
+  const already = new Map(returned.map((r) => [r.originalSaleItemId, r._sum.quantity ?? 0]));
+  const items: { originalSaleItemId: string; quantity: number }[] = [];
+  let refundMinor = 0;
+  for (const item of sale.items) {
+    const left = item.quantity - (already.get(item.id) ?? 0);
+    if (left <= 0) continue;
+    items.push({ originalSaleItemId: item.id, quantity: left });
+    // The same value createReturn gives each line: what was paid for it, less its discount share.
+    refundMinor += Math.round((item.lineTotalMinor - item.lineDiscountMinor) * (left / item.quantity));
+  }
+  if (items.length === 0) return { status: "error", reason: "Everything on this sale has already been returned." };
+
+  let saleReturnId: string;
+  let duplicate = false;
+  try {
+    const result = await createReturn({
+      tenantId: input.tenantId,
+      storeId: sale.storeId,
+      actor: input.actor,
+      originalSaleId: sale.id,
+      idempotencyKey: `flipkart-return:${co.id}`,
+      reason: "Flipkart order cancelled or returned after dispatch (RTO)",
+      items,
+      refundPayments: refundMinor > 0 ? [{ method: "MARKETPLACE", amountMinor: refundMinor, reference: `Flipkart ${co.externalOrderId}`.slice(0, 100) }] : [],
+    });
+    saleReturnId = result.saleReturn.id;
+    duplicate = result.duplicate === true;
+  } catch (err) {
+    if (err instanceof ReturnDomainError) return { status: "error", reason: err.message };
+    throw err;
+  }
+  await db.channelOrder.updateMany({
+    where: { id: co.id, tenantId: input.tenantId, status: "RETURN_PENDING" },
+    data: { status: "RETURNED", saleReturnId, returnedAt: new Date(), lastError: null },
+  });
+  return { status: "returned", channelOrderId: co.id, saleReturnId, refundMinor, duplicate };
+}
+
 export type ChannelOrderResult =
   | { status: "reserved" | "short"; channelOrderId: string; orderNumber: string }
+  | { status: "return_pending"; channelOrderId: string }
   | { status: "duplicate"; channelOrderId: string }
   | { status: "cancelled"; channelOrderId: string }
   | { status: "dispatched"; channelOrderId: string; saleId: string; billNumber: string }
@@ -446,19 +581,33 @@ export async function applyChannelOrderEvent(input: {
   channel: ChannelRef;
   externalOrderId: string;
   event: ChannelOrderEvent;
-  loadLines: () => Promise<{ lines: ChannelOrderLine[]; buyer?: FlipkartBuyer } | null>;
+  loadLines: () => Promise<{ lines: ChannelOrderLine[]; buyer?: FlipkartBuyer; invoiceNumber?: string | null } | null>;
+  /** Flipkart's invoice number when the event or shipment carries it (owner D-11). */
+  externalInvoiceNumber?: string | null;
 }): Promise<ChannelOrderResult> {
   const { channel, externalOrderId, event } = input;
   if (event === "ignored") return { status: "ignored" };
+  const invoiceNumber = input.externalInvoiceNumber?.trim().slice(0, 100) || null;
 
   let co = await db.channelOrder.findUnique({
     where: { tenantId_channelId_externalOrderId: { tenantId: channel.tenantId, channelId: channel.id, externalOrderId } },
   });
+  if (co && invoiceNumber && !co.externalInvoiceNumber) {
+    // Flipkart generates its invoice around packing, after G-POS first saw the order.
+    co = await db.channelOrder.update({ where: { id: co.id }, data: { externalInvoiceNumber: invoiceNumber } });
+  }
   if (!co) {
     if (event === "cancelled") return { status: "unchanged", reason: "Cancelled before G-POS received it; nothing was reserved." };
+    if (event === "returned") return { status: "unchanged", reason: "A return for an order G-POS never received." };
     const loaded = await input.loadLines();
     if (!loaded || loaded.lines.length === 0) return { status: "lines_unavailable" };
-    const received = await receiveChannelOrder(channel, externalOrderId, loaded.lines, loaded.buyer ?? {});
+    const received = await receiveChannelOrder(
+      channel,
+      externalOrderId,
+      loaded.lines,
+      loaded.buyer ?? {},
+      invoiceNumber ?? loaded.invoiceNumber?.trim().slice(0, 100) ?? null,
+    );
     if (received.status === "unmapped" || received.status === "setup_error") return received;
     if (event === "created") {
       return received.status === "duplicate"
@@ -470,15 +619,23 @@ export async function applyChannelOrderEvent(input: {
     return { status: "duplicate", channelOrderId: co.id };
   }
 
+  if (event === "returned") {
+    if (co.status === "DISPATCHED") return markReturnPending(co, "returned");
+    return { status: "unchanged", channelOrderId: co.id, reason: "Only a dispatched order can come back as a return." };
+  }
   if (event === "cancelled") {
-    if (co.status === "DISPATCHED") {
-      return { status: "unchanged", channelOrderId: co.id, reason: "Cancelled after dispatch; handle it as a return." };
+    // Owner D-17: after dispatch a cancellation is a return (RTO), settled when the parcel is back.
+    if (co.status === "DISPATCHED") return markReturnPending(co, "cancelled");
+    if (co.status === "RETURN_PENDING" || co.status === "RETURNED") {
+      return { status: "unchanged", channelOrderId: co.id, reason: "Already handled as a return." };
     }
     return cancelChannelOrder(co);
   }
   // dispatched
   if (co.status === "CANCELLED") return { status: "unchanged", channelOrderId: co.id, reason: "The order was cancelled before dispatch." };
-  if (co.status === "DISPATCHED") return { status: "unchanged", channelOrderId: co.id, reason: "Already dispatched." };
+  if (co.status !== "RESERVED" && co.status !== "SHORT") {
+    return { status: "unchanged", channelOrderId: co.id, reason: "Already dispatched." };
+  }
   return dispatchChannelOrder(channel, co);
 }
 
@@ -490,6 +647,7 @@ export async function logChannelOrderResult(channel: ChannelRef, externalOrderId
     reserved: "received, stock reserved",
     short: "received, stock short (nothing reserved)",
     cancelled: "cancelled, reservation released",
+    return_pending: "cancelled or returned after dispatch, waiting for the parcel to come back",
     dispatched: "dispatched, sale created",
     sale_refused: "dispatched, sale refused",
     unmapped: "no mapped listing",

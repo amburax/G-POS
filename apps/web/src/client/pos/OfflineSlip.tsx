@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { formatMinor } from "@/server/sales/saleTotals";
-import { OFFLINE_SLIP_NOTICE, slipReference, type QueuedBill } from "@/client/pos/offlineQueue";
+import { needsPriceApproval, OFFLINE_SLIP_NOTICE, slipReference, type ApprovalOutcome, type QueuedBill } from "@/client/pos/offlineQueue";
 
 /**
  * The temporary receipt for a bill taken offline, and the list of queued bills.
@@ -131,6 +132,113 @@ function statusText(bill: QueuedBill): string {
   return bill.attempts > 0 ? "Waiting to send (will retry)" : "Waiting to send";
 }
 
+type ApproveFn = (idempotencyKey: string, approval: { approverUserId: string; pin: string }) => Promise<ApprovalOutcome>;
+
+/**
+ * Owner D-13: a bill refused for a changed price or a withdrawn item is sent at the prices the
+ * customer paid when an owner or store manager approves with their PIN. The PIN is typed here and
+ * sent once; it is never stored on the device.
+ */
+function PriceApproval({
+  bill,
+  online,
+  onApprove,
+  loadApprovers,
+}: {
+  bill: QueuedBill;
+  online: boolean;
+  onApprove: ApproveFn;
+  loadApprovers: () => Promise<{ id: string; name: string }[]>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [approvers, setApprovers] = useState<{ id: string; name: string }[] | null>(null);
+  const [approverId, setApproverId] = useState("");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start() {
+    setOpen(true);
+    if (approvers === null) {
+      const list = await loadApprovers().catch(() => []);
+      setApprovers(list);
+      setApproverId(list[0]?.id ?? "");
+    }
+  }
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    const outcome = await onApprove(bill.idempotencyKey, { approverUserId: approverId, pin: pin.trim() });
+    setBusy(false);
+    setPin("");
+    if (outcome.kind === "synced") return setOpen(false);
+    if (outcome.kind === "not_found") return setError("This bill is no longer waiting for approval.");
+    setError(outcome.error.message);
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => void start()}
+        disabled={!online}
+        className="min-h-9 rounded-md border border-amber-400 bg-amber-50 px-3 text-xs font-semibold text-amber-900 disabled:opacity-40"
+      >
+        Manager approves price paid
+      </button>
+    );
+  }
+  return (
+    <div className="mt-2 w-full space-y-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs" role="group" aria-label="Manager approval">
+      <p className="text-amber-900">Sends this bill at the prices the customer paid. The approval is recorded.</p>
+      {approvers === null ? (
+        <p>Loading approvers…</p>
+      ) : approvers.length === 0 ? (
+        <p className="text-red-700">No owner or manager here has set an approval PIN yet.</p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <select
+            aria-label="Approver"
+            value={approverId}
+            onChange={(e) => setApproverId(e.target.value)}
+            className="min-h-9 rounded-md border border-slate-300 bg-white px-2"
+          >
+            {approvers.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <input
+            aria-label="Approver PIN"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={6}
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+            placeholder="PIN"
+            className="min-h-9 w-24 rounded-md border border-slate-300 bg-white px-2"
+          />
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={busy || !approverId || pin.trim().length < 4}
+            className="min-h-9 rounded-md bg-amber-700 px-3 font-semibold text-white disabled:opacity-40"
+          >
+            {busy ? "Sending…" : "Approve and send"}
+          </button>
+          <button type="button" onClick={() => setOpen(false)} className="min-h-9 rounded-md border border-slate-300 px-3">
+            Cancel
+          </button>
+        </div>
+      )}
+      {error && <p className="text-red-700">{error}</p>}
+    </div>
+  );
+}
+
 /** Every bill this device is holding: pending, refused, and recently sent (for reprinting). */
 export function QueuedBillsList({
   bills,
@@ -138,12 +246,17 @@ export function QueuedBillsList({
   replaying,
   onRetry,
   onSendNow,
+  onApprove,
+  loadApprovers,
 }: {
   bills: QueuedBill[];
   online: boolean;
   replaying: boolean;
   onRetry: (idempotencyKey: string) => void;
   onSendNow: () => void;
+  /** Owner D-13. Without it a refused bill can only be retried unchanged. */
+  onApprove?: ApproveFn;
+  loadApprovers?: () => Promise<{ id: string; name: string }[]>;
 }) {
   const unsent = bills.filter((bill) => bill.status !== "synced").length;
   return (
@@ -202,6 +315,9 @@ export function QueuedBillsList({
                     >
                       Print slip
                     </button>
+                    {onApprove && loadApprovers && needsPriceApproval(bill) && (
+                      <PriceApproval bill={bill} online={online} onApprove={onApprove} loadApprovers={loadApprovers} />
+                    )}
                   </>
                 )}
                 {bill.status === "synced" && bill.sale && (

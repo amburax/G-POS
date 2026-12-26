@@ -4,6 +4,7 @@ import { db } from "@/server/db";
 import { writeAuditLogTx } from "@/server/identity/audit";
 import { enqueueOutboxEvent } from "@/server/events/outbox";
 import { canApproveInStore, verifyApprovalPin } from "@/server/identity/approvalPin";
+import { checkQueuedBillsForClose } from "@/server/pos/queuedBillsGuard";
 
 /**
  * Cash register and day close (screens 53-54), shaped like ERPNext's POS Opening Entry (an opening
@@ -20,7 +21,9 @@ import { canApproveInStore, verifyApprovalPin } from "@/server/identity/approval
  * shown beside the figures instead, never silently netted against a drawer.
  */
 
-export const METHODS: PaymentMethod[] = ["CASH", "UPI", "CARD"];
+/** What a till takes. MARKETPLACE (owner D-16) is collected by Flipkart, never at a till. */
+export type TillMethod = Exclude<PaymentMethod, "MARKETPLACE">;
+export const METHODS: TillMethod[] = ["CASH", "UPI", "CARD"];
 /** ₹10,00,000 — a sane ceiling for one drawer movement or float. */
 export const MAX_CASH_MINOR = 100_000_000;
 
@@ -78,7 +81,7 @@ export async function lockSession(tx: Prisma.TransactionClient, tenantId: string
  * - khata dues the same cashier collected during the shift (paid into this drawer / UPI / card).
  */
 async function takings(tenantId: string, sessionId: string, client: Client = db) {
-  const rows = await client.$queryRaw<{ method: PaymentMethod; total: bigint }[]>`
+  const rows = await client.$queryRaw<{ method: TillMethod; total: bigint }[]>`
     WITH ps AS (
       SELECT "id", "storeId", "cashierUserId", "openedAt", COALESCE("closedAt", now() AT TIME ZONE 'UTC') AS "until"
         FROM "pos_sessions" WHERE "id" = ${sessionId} AND "tenantId" = ${tenantId}
@@ -90,6 +93,9 @@ async function takings(tenantId: string, sessionId: string, client: Client = db)
                     OR (s."posSessionId" IS NULL AND s."storeId" = ps."storeId" AND s."cashierUserId" = ps."cashierUserId"
                         AND s."createdAt" >= ps."openedAt" AND s."createdAt" <= ps."until"))
        WHERE s."tenantId" = ${tenantId} AND s."status" = 'COMPLETED' AND p."status" = 'CONFIRMED'
+         -- A marketplace sale is never a till's money, even when its seller has a shift open.
+         AND NOT EXISTS (SELECT 1 FROM "channel_orders" co WHERE co."saleId" = s."id")
+         AND p."method" <> 'MARKETPLACE'
       UNION ALL
       SELECT k."paymentMethod", k."amountMinor"
         FROM "khata_payments" k
@@ -98,8 +104,8 @@ async function takings(tenantId: string, sessionId: string, client: Client = db)
     )
     SELECT "method", COALESCE(SUM("amountMinor"), 0) AS "total" FROM money GROUP BY "method"
   `;
-  const out: Record<PaymentMethod, number> = { CASH: 0, UPI: 0, CARD: 0 };
-  for (const r of rows) out[r.method] = Number(r.total);
+  const out: Record<TillMethod, number> = { CASH: 0, UPI: 0, CARD: 0 };
+  for (const r of rows) if (r.method in out) out[r.method] = Number(r.total);
   return out;
 }
 
@@ -120,6 +126,7 @@ async function sellersOf(tenantId: string, sessionId: string) {
                       AND s."createdAt" >= ps."openedAt" AND s."createdAt" <= ps."until"))
       JOIN "users" u ON u."id" = s."cashierUserId"
      WHERE s."tenantId" = ${tenantId} AND s."status" = 'COMPLETED'
+       AND NOT EXISTS (SELECT 1 FROM "channel_orders" co WHERE co."saleId" = s."id")
      GROUP BY u."id", u."name"
      ORDER BY 4 DESC
   `;
@@ -173,7 +180,7 @@ export async function getRegister(params: { tenantId: string; sessionId: string;
   ]);
   const paidIn = session.cashMovements.filter((m) => m.kind === "PAY_IN").reduce((s, m) => s + m.amountMinor, 0);
   const paidOut = session.cashMovements.filter((m) => m.kind === "PAY_OUT").reduce((s, m) => s + m.amountMinor, 0);
-  const expected: Record<PaymentMethod, number> = {
+  const expected: Record<TillMethod, number> = {
     CASH: (session.openingFloatMinor ?? 0) + taken.CASH + paidIn - paidOut - refundedHere,
     UPI: taken.UPI,
     CARD: taken.CARD,
@@ -399,9 +406,12 @@ export async function recordCashMovement(input: {
 export async function closeAndCount(input: {
   actor: Actor;
   sessionId: string;
-  counted: Record<PaymentMethod, number>;
+  counted: Record<TillMethod, number>;
   note?: string | null;
   correlationId?: string;
+  /** Owner D-14: bills this till still holds offline, and a manager's PIN allowing the close anyway. */
+  unsentOfflineBills?: number | null;
+  queueOverride?: { approverUserId: string; pin: string } | null;
 }): Promise<RegisterResult> {
   for (const m of METHODS) {
     if (!validMoney(input.counted[m], 0)) return { status: "validation_error", reason: `Enter the ${m.toLowerCase()} you counted.` };
@@ -424,6 +434,13 @@ export async function closeAndCount(input: {
     return { status: "validation_error", reason: "The count doesn't match. Add a note saying why." };
   }
   if (note && note.length > 500) return { status: "validation_error", reason: "That note is too long." };
+  const queued = await checkQueuedBillsForClose({
+    tenantId: input.actor.tenantId,
+    storeId: reg.storeId,
+    unsentOfflineBills: input.unsentOfflineBills,
+    override: input.queueOverride,
+  });
+  if (!queued.ok) return { status: "conflict", reason: queued.reason };
   const correlationId = input.correlationId ?? randomUUID();
 
   return db.$transaction(async (tx): Promise<RegisterResult> => {
@@ -453,7 +470,11 @@ export async function closeAndCount(input: {
       userId: input.actor.userId,
       action: "PosSessionClosedWithCount",
       correlationId,
-      metadata: { sessionId: input.sessionId, differences: rows.map((r) => [r.method, r.differenceMinor]) },
+      metadata: {
+        sessionId: input.sessionId,
+        differences: rows.map((r) => [r.method, r.differenceMinor]),
+        ...(queued.unsent > 0 ? { unsentOfflineBills: queued.unsent, queueOverrideApprovedByUserId: queued.approvedByUserId } : {}),
+      },
     });
     return { status: "ok" };
   });

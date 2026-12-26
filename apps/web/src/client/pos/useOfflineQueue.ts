@@ -9,6 +9,8 @@ import {
   pruneSynced,
   queueCounts,
   replayQueue,
+  sendWithPriceApproval,
+  type ApprovalOutcome,
   type OfflineSaleRequest,
   type OfflineSlip,
   type QueueCounts,
@@ -134,6 +136,33 @@ export async function retryOfflineBill(idempotencyKey: string): Promise<ReplaySu
   return replayOfflineQueue(true);
 }
 
+/**
+ * Owner D-13: a manager approves sending one refused bill at the prices the customer paid. The PIN
+ * goes in that one request only.
+ */
+export async function approveRefusedBill(
+  idempotencyKey: string,
+  approval: { approverUserId: string; pin: string },
+): Promise<ApprovalOutcome> {
+  if (running) await running;
+  try {
+    return await sendWithPriceApproval({ storage, send, now: Date.now, idempotencyKey, approval });
+  } finally {
+    await refreshOfflineQueue();
+  }
+}
+
+export interface Approver {
+  id: string;
+  name: string;
+}
+
+/** The owner and managers of the signed-in store who can approve with a PIN (D-13, D-14). */
+export async function fetchApprovers(): Promise<Approver[]> {
+  const result = await apiRequest<{ approvers: Approver[] }>("/api/v1/pos/approvers");
+  return result.ok ? result.data.approvers : [];
+}
+
 function startEngine(): () => void {
   const onOnline = () => {
     publish({ online: true });
@@ -171,6 +200,7 @@ function subscribe(listener: () => void) {
 export function useOfflineQueue(): OfflineQueueSnapshot & {
   replayNow: () => Promise<ReplaySummary>;
   retry: (idempotencyKey: string) => Promise<ReplaySummary>;
+  approveAtPaidPrice: typeof approveRefusedBill;
 } {
   const state = useSyncExternalStore(subscribe, () => snapshot, () => SERVER_SNAPSHOT);
 
@@ -186,5 +216,5 @@ export function useOfflineQueue(): OfflineQueueSnapshot & {
     };
   }, []);
 
-  return { ...state, replayNow: () => replayOfflineQueue(true), retry: retryOfflineBill };
+  return { ...state, replayNow: () => replayOfflineQueue(true), retry: retryOfflineBill, approveAtPaidPrice: approveRefusedBill };
 }

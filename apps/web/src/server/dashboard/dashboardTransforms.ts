@@ -220,6 +220,8 @@ export function paymentMethodLabel(method: string): string {
       return "UPI";
     case "CARD":
       return "Card";
+    case "MARKETPLACE":
+      return "Marketplace";
     default:
       return method;
   }

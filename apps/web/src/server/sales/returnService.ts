@@ -42,7 +42,8 @@ export interface CreateReturnInput {
     quantity: number;
   }[];
   refundPayments: {
-    method: "CASH" | "UPI" | "CARD";
+    /** MARKETPLACE only for a marketplace sale's return (owner D-17); the return API never sends it. */
+    method: "CASH" | "UPI" | "CARD" | "MARKETPLACE";
     amountMinor: number;
     reference?: string;
   }[];

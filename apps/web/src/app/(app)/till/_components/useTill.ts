@@ -247,11 +247,14 @@ export function useTill(currentUserId: string, gstRegistered: boolean, slipConte
   );
 
   const closeShift = useCallback(
-    async (closingNote: string) => {
+    async (
+      closingNote: string,
+      queue?: { unsentOfflineBills: number; queueOverride: { approverUserId: string; pin: string } | null },
+    ) => {
       const open = activeSession(session);
       if (!open) return;
       dispatchSession({ type: "close" });
-      const result = await api.closeSession(open.id, closingNote.trim() || undefined);
+      const result = await api.closeSession(open.id, closingNote.trim() || undefined, queue);
       dispatchSession({ type: "close_answered", result });
     },
     [session],

@@ -15,7 +15,7 @@ import { PaymentPanel } from "./PaymentPanel";
 import { CompletionPanel } from "./CompletionPanel";
 import { Kbd } from "./primitives";
 import { OperatorBar } from "./OperatorBar";
-import { useOfflineQueue } from "@/client/pos/useOfflineQueue";
+import { fetchApprovers, useOfflineQueue } from "@/client/pos/useOfflineQueue";
 import { offlineEligibility } from "@/client/pos/offlineQueue";
 import { QueuedBillsDialog } from "@/client/pos/OfflineSlip";
 
@@ -206,6 +206,8 @@ export function TillWorkspace({
         replaying={queue.replaying}
         onRetry={(key) => void queue.retry(key)}
         onSendNow={() => void queue.replayNow()}
+        onApprove={queue.approveAtPaidPrice}
+        loadApprovers={fetchApprovers}
       />
 
       <OperatorBar signedInName={cashierName} />
@@ -262,7 +264,8 @@ export function TillWorkspace({
                     opening={till.opening}
                     onOpen={(minor) => void till.openShift(minor)}
                     onRecordOpening={(id, minor) => void till.recordOpening(id, minor)}
-                    onClose={(note) => void till.closeShift(note)}
+                    onClose={(note, queued) => void till.closeShift(note, queued)}
+                    unsentOfflineBills={queue.counts.unsent}
                     onDismiss={() => till.dispatchSession({ type: "dismiss" })}
                   />
                 </div>
@@ -295,7 +298,8 @@ export function TillWorkspace({
                 opening={till.opening}
                 onOpen={(minor) => void till.openShift(minor)}
                 onRecordOpening={(id, minor) => void till.recordOpening(id, minor)}
-                onClose={(note) => void till.closeShift(note)}
+                onClose={(note, queued) => void till.closeShift(note, queued)}
+                    unsentOfflineBills={queue.counts.unsent}
                 onDismiss={() => till.dispatchSession({ type: "dismiss" })}
               />
             </div>

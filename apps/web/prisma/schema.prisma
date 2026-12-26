@@ -1218,6 +1218,9 @@ enum PaymentMethod {
   CASH
   UPI
   CARD
+  /// Collected by a marketplace (Flipkart) and settled to the bank later (owner D-16). Never taken
+  /// at a till: only marketplace sales and their returns use it.
+  MARKETPLACE
 }
 
 enum PaymentStatus {
@@ -3094,6 +3097,10 @@ model CommerceChannel {
   tokenExpiresAt   DateTime?
   isActive    Boolean          @default(true)
   storeId     String?
+  /// Which stock the push to the marketplace counts, chosen when the channel is set up (owner D-12).
+  stockScope  ChannelStockScope  @default(ALL_STORES)
+  /// Which price a marketplace sale is billed at, chosen when the channel is set up (owner D-15).
+  priceSource ChannelPriceSource @default(GPOS)
 
   lastSyncAt  DateTime?
   lastError   String?
@@ -3164,6 +3171,22 @@ model CommerceSyncLog {
   @@map("commerce_sync_logs")
 }
 
+/// Owner D-12: the stock a channel pushes to the marketplace.
+enum ChannelStockScope {
+  /// Only the store linked to the channel.
+  LINKED_STORE
+  /// Every store of the business combined.
+  ALL_STORES
+}
+
+/// Owner D-15: the price a marketplace sale is billed at.
+enum ChannelPriceSource {
+  /// The G-POS catalogue price, as at the till.
+  GPOS
+  /// The marketplace's selling price on the order.
+  MARKETPLACE
+}
+
 enum ChannelOrderStatus {
   /// Received; the Order's stock is reserved.
   RESERVED
@@ -3173,6 +3196,11 @@ enum ChannelOrderStatus {
   CANCELLED
   /// Dispatched (owner D-02): the reservation was consumed and the Sale created.
   DISPATCHED
+  /// Cancelled on the marketplace after dispatch (owner D-17): the parcel is on its way back. Stock
+  /// returns and a credit note is made only when a person receives the parcel.
+  RETURN_PENDING
+  /// The parcel came back: the sale was returned in full (stock back, credit note).
+  RETURNED
 }
 
 /// A marketplace order (Flipkart first) as G-POS tracks it (INV-RACE-01, KI-3). One row per channel +
@@ -3192,8 +3220,14 @@ model ChannelOrder {
   saleId          String?
   /// Why the last step could not finish (stock short, sale refused), for a person to act on.
   lastError       String?
+  /// The marketplace's own invoice number (owner D-11): kept beside the G-POS bill number.
+  externalInvoiceNumber String?
+  /// The full return made when a parcel cancelled after dispatch came back (owner D-17).
+  saleReturnId    String?
   dispatchedAt    DateTime?
   cancelledAt     DateTime?
+  returnPendingAt DateTime?
+  returnedAt      DateTime?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
@@ -3204,6 +3238,7 @@ model ChannelOrder {
   @@unique([tenantId, channelId, externalOrderId])
   @@unique([orderId])
   @@unique([saleId])
+  @@unique([saleReturnId])
   @@index([tenantId, status])
   @@map("channel_orders")
 }

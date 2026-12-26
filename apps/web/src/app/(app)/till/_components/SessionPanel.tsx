@@ -9,6 +9,7 @@ import type { DeviceState, OpeningCashState } from "./useTill";
 import { Button, Chip, Field, inputClass, Panel } from "./primitives";
 import { ErrorBanner } from "./ErrorBanner";
 import { PairTerminal } from "./PairTerminal";
+import { QueuedCloseGuard, type QueueOverride } from "@/client/pos/QueuedCloseGuard";
 
 /**
  * Starting, running and ending a shift.
@@ -220,6 +221,7 @@ export function SessionPanel({
   onRecordOpening,
   onClose,
   onDismiss,
+  unsentOfflineBills = 0,
 }: {
   devices: DeviceState;
   selectedDevice: PosDevice | null;
@@ -228,10 +230,13 @@ export function SessionPanel({
   opening: OpeningCashState;
   onOpen: (openingMinor: number | null) => void;
   onRecordOpening: (sessionId: string, amountMinor: number) => void;
-  onClose: (note: string) => void;
+  onClose: (note: string, queue?: { unsentOfflineBills: number; queueOverride: QueueOverride | null }) => void;
   onDismiss: () => void;
+  /** Owner D-14: offline bills this till still holds; closing then needs a manager's PIN. */
+  unsentOfflineBills?: number;
 }) {
   const [note, setNote] = useState("");
+  const [queueOverride, setQueueOverride] = useState<QueueOverride | null>(null);
   // `null` = the cashier hasn't typed; show the suggestion. Typing takes over.
   const [cashTyped, setCashTyped] = useState<string | null>(null);
   const cashText = cashTyped ?? rupeesText(opening.suggestedMinor);
@@ -299,7 +304,12 @@ export function SessionPanel({
                   placeholder="Anything the next cashier should know"
                 />
               </Field>
-              <Button tone="critical" onClick={() => onClose(note)}>
+              <QueuedCloseGuard unsent={unsentOfflineBills} onChange={setQueueOverride} />
+              <Button
+                tone="critical"
+                disabled={unsentOfflineBills > 0 && queueOverride === null}
+                onClick={() => onClose(note, { unsentOfflineBills, queueOverride })}
+              >
                 Close shift
               </Button>
             </div>
