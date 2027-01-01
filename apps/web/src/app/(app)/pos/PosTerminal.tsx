@@ -193,6 +193,7 @@ interface SaleReceipt {
   storeCity: string;
   storeState: string;
   storePostalCode: string | null;
+  storeGstin?: string | null;
   storePhone?: string | null;
   cashierName: string;
   customer: { name: string; phone: string | null } | null;
@@ -758,7 +759,9 @@ export function PosTerminal(props: {
           return current;
         }
         return current.map((l) =>
-          l.variantId === hit.variantId && l.unitPriceMinor === finalPriceMinor
+          l.variantId === hit.variantId &&
+          (l.originalUnitPriceMinor ?? l.unitPriceMinor) === finalPriceMinor &&
+          l.batchChoice === batchChoice
             ? { ...l, quantity: l.quantity + 1 }
             : l,
         );
@@ -876,8 +879,17 @@ export function PosTerminal(props: {
     setCart((c) => c.map((l) => (l.variantId === variantId ? { ...l, quantity } : l)));
   }
 
-  const grossMinor = cart.reduce((sum, l) => sum + l.unitPriceMinor * l.quantity, 0);
-  
+  const catalogLines = cart.map((l) => ({
+    ...l,
+    unitPriceMinor: l.originalUnitPriceMinor ?? l.unitPriceMinor,
+  }));
+  const grossMinor = catalogLines.reduce((sum, l) => sum + l.unitPriceMinor * l.quantity, 0);
+  const lineDiscountTotalMinor = cart.reduce(
+    (sum, l) => sum + Math.max(0, (l.originalUnitPriceMinor ?? l.unitPriceMinor) - l.unitPriceMinor) * l.quantity,
+    0,
+  );
+  const netAfterLineDiscountMinor = Math.max(0, grossMinor - lineDiscountTotalMinor);
+
   // Track 2: Automated Multi-Buy / BOGO / Tiered Spend Scheme Evaluation
   // Single-offer mode: only 1 offer applies per bill (Cashier / Owner choice, no stacking)
   const promoEvaluation = evaluatePromotions(
@@ -895,23 +907,23 @@ export function PosTerminal(props: {
 
   const manualDiscountMinor = appliedDiscount
     ? Math.min(
-        grossMinor,
+        netAfterLineDiscountMinor,
         appliedDiscount.kind === "percent"
-          ? Math.round((grossMinor * appliedDiscount.value) / 100)
+          ? Math.round((netAfterLineDiscountMinor * appliedDiscount.value) / 100)
           : Math.round(appliedDiscount.value * 100),
       )
     : 0;
 
   // Loyalty points redemption: points * pointValueMinor
   const loyaltyDiscountMinor = customerLoyalty && redeemedPoints > 0
-    ? Math.min(grossMinor - manualDiscountMinor, redeemedPoints * customerLoyalty.pointValueMinor)
+    ? Math.min(Math.max(0, netAfterLineDiscountMinor - manualDiscountMinor), redeemedPoints * customerLoyalty.pointValueMinor)
     : 0;
 
   const totalDiscountMinor = Math.min(
     grossMinor,
-    manualDiscountMinor + promoEvaluation.totalPromoDiscountMinor + loyaltyDiscountMinor
+    lineDiscountTotalMinor + manualDiscountMinor + promoEvaluation.totalPromoDiscountMinor + loyaltyDiscountMinor
   );
-  const totals = computeSaleTotals(cart, totalDiscountMinor, props.slab ?? null, props.gstRegistered);
+  const totals = computeSaleTotals(catalogLines, totalDiscountMinor, props.slab ?? null, props.gstRegistered);
 
   useEffect(() => {
     if (cart.length === 0) {
@@ -961,10 +973,10 @@ export function PosTerminal(props: {
   const typedDiscountMinor =
     discountRaw.trim() && Number.isFinite(typedDiscountValue) && typedDiscountValue > 0
       ? discountKind === "percent"
-        ? Math.round((grossMinor * typedDiscountValue) / 100)
+        ? Math.round((netAfterLineDiscountMinor * typedDiscountValue) / 100)
         : Math.round(typedDiscountValue * 100)
       : 0;
-  const overCashierLimit = grossMinor > 0 && typedDiscountMinor * 10_000 > grossMinor * 1_000;
+  const overCashierLimit = grossMinor > 0 && (lineDiscountTotalMinor + typedDiscountMinor) * 10_000 > grossMinor * 1_000;
 
   function applyDiscount() {
     const value = Number(discountRaw);
@@ -980,13 +992,13 @@ export function PosTerminal(props: {
       setDiscountError("Give a reason for the discount.");
       return;
     }
-    const minor = discountKind === "percent" ? Math.round((grossMinor * value) / 100) : Math.round(value * 100);
-    if (minor > grossMinor) {
+    const minor = discountKind === "percent" ? Math.round((netAfterLineDiscountMinor * value) / 100) : Math.round(value * 100);
+    if (minor > netAfterLineDiscountMinor) {
       setDiscountError("The discount cannot be more than the bill.");
       return;
     }
     let approval: { approverUserId: string; pin: string } | null = null;
-    if (!props.mayGiveLargeDiscount && minor * 10_000 > grossMinor * 1_000) {
+    if (!props.mayGiveLargeDiscount && (lineDiscountTotalMinor + minor) * 10_000 > grossMinor * 1_000) {
       if ((props.approvers ?? []).length === 0) {
         setDiscountError("Above 10% needs a manager's PIN, and no manager has set one yet (Settings → Your approval PIN).");
         return;
@@ -1251,12 +1263,36 @@ export function PosTerminal(props: {
               }))
           : null;
 
+      const lineDiscountReasons = Array.from(
+        new Set(
+          cart
+            .filter((l) => l.originalUnitPriceMinor && l.originalUnitPriceMinor > l.unitPriceMinor)
+            .map((l) => l.lineDiscountReason?.trim() || `${l.productName} discount`),
+        ),
+      );
+      const combinedDiscountReason =
+        [
+          appliedDiscount?.reason,
+          ...lineDiscountReasons,
+          promoEvaluation.promotionsApplied[0]?.ruleName,
+        ]
+          .filter(Boolean)
+          .join("; ")
+          .slice(0, 200) || "Promotional Offer";
+      const lineOrBillApproval =
+        appliedDiscount?.approval ??
+        (!props.mayGiveLargeDiscount &&
+        totals.discountMinor * 10_000 > grossMinor * 1_000 &&
+        approverId &&
+        /^\d{4,6}$/.test(approverPin)
+          ? { approverUserId: approverId, pin: approverPin }
+          : null);
       const saleBody: OfflineSaleRequest = {
           idempotencyKey: idempotencyKey.current,
           lines: cart.map((l) => ({
             variantId: l.variantId,
             quantity: l.quantity,
-            unitPriceMinor: l.unitPriceMinor,
+            unitPriceMinor: l.originalUnitPriceMinor ?? l.unitPriceMinor,
             batchChoice: l.batchChoice,
           })),
           customerId: customer?.id ?? null,
@@ -1264,11 +1300,8 @@ export function PosTerminal(props: {
           ...(totals.discountMinor > 0
             ? {
                 discountMinor: totals.discountMinor,
-                discountReason:
-                  appliedDiscount?.reason ||
-                  promoEvaluation.promotionsApplied[0]?.ruleName ||
-                  "Promotional Offer",
-                ...(appliedDiscount?.approval ? { discountApproval: appliedDiscount.approval } : {}),
+                discountReason: combinedDiscountReason,
+                ...(lineOrBillApproval ? { discountApproval: lineOrBillApproval } : {}),
               }
             : {}),
           ...(method === "UDHAR"
@@ -1597,7 +1630,9 @@ export function PosTerminal(props: {
                   <VolumeX className="h-3.5 w-3.5 text-slate-400" />
                 )}
               </button>
-              <OfflineIndicatorPill />
+              <div className="lg:hidden">
+                <OfflineIndicatorPill />
+              </div>
             </div>
           </div>
 
@@ -1826,12 +1861,12 @@ export function PosTerminal(props: {
                         style={{ ["--i" as string]: i }}
                       >
                         <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-md bg-slate-50">
-                          {group.imageUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img src={group.imageUrl} alt={group.productName} className="h-full w-full object-cover" />
-                          ) : (
-                            <Package aria-hidden="true" className="h-8 w-8 text-slate-300" />
-                          )}
+                          <SafeProductImg
+                            src={group.imageUrl}
+                            alt={group.productName}
+                            className="h-full w-full object-cover"
+                            fallback={<Package aria-hidden="true" className="h-8 w-8 text-slate-300" />}
+                          />
                           {isMultiVariant ? (
                             <>
                               <span className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded-full bg-sky-600/90 backdrop-blur-xs px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow-sm">
@@ -2030,24 +2065,34 @@ export function PosTerminal(props: {
               <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
                 {topSelling.map((hit, i) => {
                   const stock = stockPill(hit.stockQuantity, hit.reservedQuantity);
+                  const outOfStock = hit.stockQuantity !== null && hit.stockQuantity <= 0;
                   return (
                     <button
                       type="button"
                       key={hit.variantId}
                       onClick={() => addToCart(hit)}
-                      className="amb-press group flex flex-col rounded-2xl border-2 border-slate-200 bg-white p-2.5 text-left shadow-sm hover:border-amber-400 hover:shadow-md transition-all"
+                      aria-label={`Add ${hit.productName}${outOfStock ? " (out of stock)" : ""} to cart, ${formatMinor(hit.priceMinor)}`}
+                      className={`amb-press group flex flex-col rounded-2xl border-2 p-2.5 text-left shadow-sm transition-all ${
+                        outOfStock
+                          ? "border-slate-200 bg-slate-50/70 opacity-65 hover:border-slate-300"
+                          : "border-slate-200 bg-white hover:border-amber-400 hover:shadow-md"
+                      }`}
                     >
                       <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-slate-50">
-                        {hit.imageUrl ? (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img src={hit.imageUrl} alt={hit.productName} className="h-full w-full object-cover" />
-                        ) : (
-                          <Package aria-hidden="true" className="h-8 w-8 text-slate-300" />
-                        )}
+                        <SafeProductImg
+                          src={hit.imageUrl}
+                          alt={hit.productName}
+                          className="h-full w-full object-cover"
+                          fallback={<Package aria-hidden="true" className="h-8 w-8 text-slate-300" />}
+                        />
                         <span className="absolute top-1.5 left-1.5 rounded-md bg-amber-500 px-1.5 py-0.5 text-[9px] font-black text-white shadow">
                           #{i + 1}
                         </span>
-                        <span className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-primary text-white shadow-md">
+                        <span
+                          className={`absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full text-white shadow-md ${
+                            outOfStock ? "bg-slate-400" : "bg-primary"
+                          }`}
+                        >
                           <Plus className="h-4 w-4" />
                         </span>
                       </div>
@@ -2241,12 +2286,12 @@ export function PosTerminal(props: {
                   className="amb-line-in group grid grid-cols-[40px_minmax(0,1fr)_auto] grid-rows-[auto_auto] items-center gap-x-2.5 gap-y-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 transition-colors hover:border-slate-300"
                 >
                   <div className="row-span-2 flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-slate-100">
-                    {line.imageUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img src={line.imageUrl} alt={line.productName} className="h-full w-full object-cover" />
-                    ) : (
-                      <Package aria-hidden="true" className="h-4 w-4 text-slate-300" />
-                    )}
+                    <SafeProductImg
+                      src={line.imageUrl}
+                      alt={line.productName}
+                      className="h-full w-full object-cover"
+                      fallback={<Package aria-hidden="true" className="h-4 w-4 text-slate-300" />}
+                    />
                   </div>
                   <div
                     onClick={() => setLineDiscountLine(line)}
@@ -2496,6 +2541,40 @@ export function PosTerminal(props: {
                 )}
               </fieldset>
             ) : null}
+
+            {!discountOpen &&
+              !props.mayGiveLargeDiscount &&
+              !appliedDiscount?.approval &&
+              grossMinor > 0 &&
+              totals.discountMinor * 10_000 > grossMinor * 1_000 &&
+              (props.approvers ?? []).length > 0 && (
+                <div className="amb-fade-in mb-1.5 flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 p-1.5">
+                  <select
+                    value={approverId}
+                    onChange={(e) => setApproverId(e.target.value)}
+                    aria-label="Manager approving line discount"
+                    className="amb-focus min-h-11 lg:h-8 min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-2 text-[11.5px] text-slate-800"
+                  >
+                    <option value="">Approved by…</option>
+                    {(props.approvers ?? []).map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={6}
+                    value={approverPin}
+                    onChange={(e) => setApproverPin(e.target.value.replace(/\D/g, ""))}
+                    placeholder="PIN"
+                    aria-label="Manager's line discount approval PIN"
+                    className="amb-focus min-h-11 lg:h-8 w-16 rounded-lg border border-amber-300 bg-white px-2 text-center text-[11.5px] tracking-widest placeholder:text-slate-500"
+                  />
+                </div>
+              )}
 
             <dl className="space-y-0.5 text-[12px]">
               <div className="flex items-center justify-between text-slate-600">
@@ -2812,11 +2891,11 @@ export function PosTerminal(props: {
             )}
 
             {/* Fast Bill Note / Delivery Instruction Tag */}
-            <div className="mb-2">
+            <div className="mb-1.5">
               <button
                 type="button"
                 onClick={() => setBillNoteOpen((o) => !o)}
-                className={`flex w-full min-h-11 items-center justify-between rounded-lg border px-2.5 py-2.5 text-xs transition-colors ${
+                className={`flex w-full min-h-11 lg:min-h-0 lg:h-8 items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
                   billNote.trim()
                     ? "border-sky-300 bg-sky-50/70 text-sky-800"
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
@@ -3471,6 +3550,37 @@ export function PosTerminal(props: {
   );
 }
 
+const brokenProductImgUrls = new Set<string>();
+
+function SafeProductImg({
+  src,
+  alt,
+  className,
+  fallback,
+}: {
+  src: string | null | undefined;
+  alt: string;
+  className: string;
+  fallback: React.ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed || brokenProductImgUrls.has(src)) {
+    return <>{fallback}</>;
+  }
+  return (
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      onError={() => {
+        brokenProductImgUrls.add(src);
+        setFailed(true);
+      }}
+    />
+  );
+}
+
 function ActionBtn({
   icon,
   label,
@@ -3489,12 +3599,11 @@ function ActionBtn({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      title={disabled ? `${label} — not available yet` : undefined}
       aria-keyshortcuts={hotkey}
-      className={`flex h-[78px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border px-1 text-center text-[12px] leading-tight transition-colors [@media(max-height:820px)]:h-12 [@media(max-height:820px)]:flex-row [@media(max-height:820px)]:gap-1.5 ${disabled ? "cursor-not-allowed border-slate-200 bg-white text-slate-500" : "border-slate-200 bg-white text-slate-700 hover:border-sky-200 hover:bg-sky-50"}`}
+      className={`flex h-[78px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border px-1.5 text-center text-[11.5px] leading-tight transition-colors [@media(max-height:820px)]:h-11 [@media(max-height:820px)]:flex-row [@media(max-height:820px)]:gap-1.5 [@media(max-height:820px)]:px-1.5 [@media(max-height:820px)]:[&_svg]:h-4 [@media(max-height:820px)]:[&_svg]:w-4 ${disabled ? "cursor-not-allowed border-slate-200 bg-white text-slate-500" : "border-slate-200 bg-white text-slate-700 hover:border-sky-200 hover:bg-sky-50"}`}
     >
-      <span aria-hidden="true" className={disabled ? "text-sky-600/60" : "text-sky-600"}>{icon}</span>
-      <span className="truncate">{label}</span>
+      <span aria-hidden="true" className={disabled ? "shrink-0 text-sky-600/60" : "shrink-0 text-sky-600"}>{icon}</span>
+      <span className="line-clamp-2 break-words text-center [@media(max-height:820px)]:text-left [@media(max-height:820px)]:text-[11px]">{label}</span>
       {hotkey && <span className="text-[11px] text-slate-500 [@media(max-height:820px)]:hidden">({hotkey})</span>}
     </button>
   );
@@ -3507,6 +3616,7 @@ function ActionBtn({
 function receiptText(r: SaleReceipt): string {
   return [
     r.storeName,
+    ...(r.storeGstin ? [`GSTIN: ${r.storeGstin}`] : []),
     `Bill ${r.billNumber} · ${formatDateTime(new Date(r.completedAt))}`,
     ...(r.billNote ? [`Note: ${r.billNote}`] : []),
     "",
@@ -3635,6 +3745,7 @@ function SaleSuccess(props: {
   const thermalReceiptData: ReceiptData | null = receipt ? {
     storeName: receipt.storeName,
     storeAddress: [receipt.storeAddressLine, receipt.storeCity, receipt.storeState, receipt.storePostalCode].filter(Boolean).join(", "),
+    storeGstin: receipt.storeGstin ?? null,
     billNumber: receipt.billNumber,
     date: receipt.completedAt,
     cashierName: receipt.cashierName,
@@ -3717,44 +3828,44 @@ function SaleSuccess(props: {
         </button>
 
         {/* ---------- Confirmation + actions ---------- */}
-        <div className="flex flex-col justify-center p-6 print:hidden">
-          <div className="relative mx-auto mb-4 h-28 w-40" aria-hidden="true">
+        <div className="flex flex-col justify-center p-5 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto print:hidden">
+          <div className="relative mx-auto mb-2.5 h-16 w-28" aria-hidden="true">
             {/* Confetti, as the reference draws it: decoration only. */}
             {[
-              ["left-3 top-6", "bg-emerald-500", "size-2"],
-              ["left-6 top-12", "bg-violet-400", "size-1.5"],
-              ["left-0 top-[78px]", "bg-sky-200", "size-1.5"],
-              ["left-10 top-[86px]", "bg-sky-500", "size-2 rotate-45 rounded-[2px]"],
-              ["right-8 top-0", "bg-primary", "size-2 rotate-45 rounded-[2px]"],
-              ["right-3 top-9", "bg-sky-300", "size-1.5"],
-              ["right-6 top-[60px]", "bg-violet-300", "size-1.5"],
-              ["right-0 top-[76px]", "bg-amber-400", "size-2"],
+              ["left-2 top-3", "bg-emerald-500", "size-2"],
+              ["left-4 top-8", "bg-violet-400", "size-1.5"],
+              ["left-0 top-11", "bg-sky-200", "size-1.5"],
+              ["left-7 top-12", "bg-sky-500", "size-2 rotate-45 rounded-[2px]"],
+              ["right-5 top-0", "bg-primary", "size-2 rotate-45 rounded-[2px]"],
+              ["right-2 top-5", "bg-sky-300", "size-1.5"],
+              ["right-4 top-9", "bg-violet-300", "size-1.5"],
+              ["right-0 top-12", "bg-amber-400", "size-2"],
             ].map(([pos, colour, size]) => (
               <span key={pos} className={`absolute rounded-full ${pos} ${colour} ${size}`} />
             ))}
             <div className="absolute inset-0 flex items-center justify-center">
-              <div className="pos-check flex h-24 w-24 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <Check className="h-12 w-12" strokeWidth={3} />
+              <div className="pos-check flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+                <Check className="h-7 w-7" strokeWidth={3} />
               </div>
             </div>
           </div>
 
           <h2
             id="sale-success-heading"
-            className="text-center text-[30px] font-bold tracking-tight text-slate-900"
+            className="text-center text-[24px] font-bold tracking-tight text-slate-900"
           >
             Sale Completed!
           </h2>
-          <p className="mt-1 text-center text-[16px] text-slate-500">Bill generated successfully</p>
+          <p className="mt-0.5 text-center text-[13px] text-slate-500">Bill generated successfully</p>
 
           {sale.duplicate && (
-            <p className="mt-4 rounded-lg bg-amber-50 p-2 text-center text-[12px] text-amber-800">
+            <p className="mt-2.5 rounded-lg bg-amber-50 p-2 text-center text-[12px] text-amber-800">
               Duplicate submission. The original sale was retrieved — nothing was charged twice.
             </p>
           )}
 
           {/* Transaction summary */}
-          <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl bg-slate-50 px-4 py-3.5">
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-slate-50 px-3.5 py-2.5">
             <div>
               <dt className="text-[12px] text-slate-500">
                 Bill No.
@@ -3838,24 +3949,24 @@ function SaleSuccess(props: {
           )}
 
           {/* Customer Digital e-Receipt QR Card */}
-          <div className="mt-4 flex items-center gap-3.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="mt-3 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
             <DigitalReceiptQr
               value={typeof window !== "undefined" ? `${window.location.origin}/sales/${sale.id}` : `/sales/${sale.id}`}
-              size={88}
+              size={64}
               className="shrink-0"
             />
             <div className="min-w-0 flex-1">
               <span className="inline-block rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 uppercase tracking-wider">
                 Digital e-Bill
               </span>
-              <h4 className="mt-1 text-xs font-bold text-slate-900">Instant Customer Self-Scan</h4>
-              <p className="mt-0.5 text-[11px] text-slate-500 leading-snug">
-                Customer can scan this QR with any smartphone camera to open and save their GST e-bill instantly.
+              <h4 className="mt-0.5 text-xs font-bold text-slate-900">Instant Customer Self-Scan</h4>
+              <p className="mt-0.5 text-[10.5px] text-slate-500 leading-snug">
+                Scan to open and save the digital GST e-bill.
               </p>
             </div>
           </div>
 
-          <div className="mt-6 flex flex-col gap-3.5">
+          <div className="mt-3.5 flex flex-col gap-2">
             <button
               ref={printAction}
               type="button"
@@ -3863,27 +3974,38 @@ function SaleSuccess(props: {
               disabled={!receipt}
               aria-keyshortcuts="F3"
               data-testid="success-print"
-              className="amb-press inline-flex h-[52px] w-full items-center justify-center gap-2.5 rounded-lg bg-primary text-[16px] font-semibold text-white shadow-sm shadow-sky-700/25 transition-colors hover:bg-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="amb-press inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-[15px] font-semibold text-white shadow-sm shadow-sky-700/25 transition-colors hover:bg-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
-              <Printer className="h-5 w-5" />
+              <Printer className="h-4 w-4" />
               {receipt ? "Print Receipt (F3)" : "Preparing receipt..."}
             </button>
 
-            {/* "Save as PDF" is the browser's own print destination: the receipt's print styles
-                make that file the receipt, with no PDF service behind it. */}
-            <button
-              type="button"
-              onClick={printReceipt}
-              disabled={!receipt}
-              title="Opens the print dialog — choose “Save as PDF”"
-              data-testid="success-download-pdf"
-              className="inline-flex h-[52px] w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 bg-white text-[15px] font-medium text-slate-800 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:cursor-not-allowed disabled:text-slate-500 disabled:hover:bg-white"
-            >
-              <Download className="h-5 w-5 text-sky-600" />
-              Download PDF
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              {/* "Save as PDF" is the browser's own print destination: the receipt's print styles
+                  make that file the receipt, with no PDF service behind it. */}
+              <button
+                type="button"
+                onClick={printReceipt}
+                disabled={!receipt}
+                title="Opens the print dialog — choose “Save as PDF”"
+                data-testid="success-download-pdf"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[13.5px] font-medium text-slate-800 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:cursor-not-allowed disabled:text-slate-500 disabled:hover:bg-white"
+              >
+                <Download className="h-4 w-4 text-sky-600" />
+                Download PDF
+              </button>
 
-            <div className="grid grid-cols-2 gap-3.5">
+              <Link
+                href={`/sales/${sale.id}`}
+                data-testid="success-bill-details"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[13.5px] font-medium text-slate-800 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+              >
+                <FileText className="h-4 w-4 text-sky-600" />
+                View Bill Details
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
               {receipt ? (
                 <WhatsAppReceiptButton
                   billNumber={receipt.billNumber}
@@ -3895,8 +4017,8 @@ function SaleSuccess(props: {
                   variant="action-tile"
                 />
               ) : (
-                <button type="button" disabled className="inline-flex h-[52px] cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[14px] font-medium text-slate-500">
-                  <MessageCircle className="h-5 w-5" />
+                <button type="button" disabled className="inline-flex h-11 cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[13.5px] font-medium text-slate-500">
+                  <MessageCircle className="h-4 w-4" />
                   Share via WhatsApp
                 </button>
               )}
@@ -3904,42 +4026,46 @@ function SaleSuccess(props: {
                 <a
                   href={`mailto:?subject=${encodeURIComponent(`Receipt ${receipt.billNumber} — ${receipt.storeName}`)}&body=${encodeURIComponent(receiptText(receipt))}`}
                   data-testid="success-email-receipt"
-                  className="inline-flex h-[52px] items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[14px] font-medium text-slate-800 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[13.5px] font-medium text-slate-800 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
                 >
-                  <Mail className="h-5 w-5 text-sky-600" />
+                  <Mail className="h-4 w-4 text-sky-600" />
                   Email Receipt
                 </a>
               ) : (
-                <button type="button" disabled className="inline-flex h-[52px] cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[14px] font-medium text-slate-500">
-                  <Mail className="h-5 w-5" />
+                <button type="button" disabled className="inline-flex h-11 cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[13.5px] font-medium text-slate-500">
+                  <Mail className="h-4 w-4" />
                   Email Receipt
                 </button>
               )}
             </div>
 
-            <Link
-              href={`/sales/${sale.id}`}
-              data-testid="success-bill-details"
-              className="inline-flex h-[52px] w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 bg-white text-[15px] font-medium text-slate-800 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
-            >
-              <FileText className="h-5 w-5 text-sky-600" />
-              View Bill Details
-            </Link>
-
-            <button type="button" disabled title="Open the bill from Sales to return it. Exchanges are not available yet." className="inline-flex h-[52px] w-full cursor-not-allowed items-center justify-center gap-2.5 rounded-lg border border-slate-200 bg-white text-[15px] font-medium text-slate-500">
-              <RefreshCcw className="h-5 w-5" />
-              Return / Exchange
-              <span className="sr-only"> (not available yet)</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <Link
+                href={`/sales/${sale.id}/return`}
+                data-testid="success-return"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[13.5px] font-medium text-slate-800 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+              >
+                <RefreshCcw className="h-4 w-4 text-sky-600" />
+                Return
+              </Link>
+              <Link
+                href={`/sales/${sale.id}/exchange`}
+                data-testid="success-exchange"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[13.5px] font-medium text-slate-800 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+              >
+                <RefreshCcw className="h-4 w-4 text-sky-600" />
+                Exchange
+              </Link>
+            </div>
 
             <button
               type="button"
               onClick={props.onNewSale}
               aria-keyshortcuts="F2"
               data-testid="success-new-sale"
-              className="amb-press inline-flex h-[52px] w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 bg-white text-[15px] font-semibold text-sky-700 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+              className="amb-press inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[14px] font-semibold text-sky-700 transition-colors hover:border-sky-200 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
             >
-              <Plus className="h-5 w-5" />
+              <Plus className="h-4 w-4" />
               New Sale (F2)
             </button>
           </div>
@@ -3982,6 +4108,11 @@ function SaleSuccess(props: {
                 </p>
                 {receipt.storePhone && (
                   <p className="mt-0.5 text-[11px] text-slate-600">Tel: {receipt.storePhone}</p>
+                )}
+                {receipt.storeGstin && (
+                  <p className="mt-0.5 text-[11px] font-semibold text-slate-700" data-testid="receipt-gstin">
+                    GSTIN: {receipt.storeGstin}
+                  </p>
                 )}
               </div>
 

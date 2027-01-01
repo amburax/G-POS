@@ -37,7 +37,7 @@ export function CartMobileDrawer({
   return (
     <>
       {/* Sticky Floating Bottom Bar for Mobile & Tablet screens (< 1024px) */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-between border-t border-slate-200 bg-white/95 px-4 py-2.5 shadow-lg backdrop-blur-md lg:hidden">
+      <div className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-between border-t border-slate-200 bg-white/95 px-4 py-2.5 shadow-lg backdrop-blur-md lg:hidden print:hidden">
         <div className="flex flex-col">
           <span className="text-[11px] font-medium text-slate-500">
             {itemCount} {itemCount === 1 ? "item" : "items"}
@@ -64,7 +64,7 @@ export function CartMobileDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Cart &amp; Checkout"
-          className="fixed inset-0 z-50 flex flex-col justify-end lg:hidden"
+          className="fixed inset-0 z-50 flex flex-col justify-end lg:hidden print:hidden"
         >
           {/* Backdrop */}
           <div

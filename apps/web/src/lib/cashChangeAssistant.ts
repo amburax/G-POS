@@ -39,14 +39,16 @@ export function computeChillarSaverSuggestions(
       !seen.has(tenderAmount)
     ) {
       seen.add(tenderAmount);
+      const formattedTender = tenderAmount.toLocaleString("en-IN");
+      const formattedReturn = cleanReturn.toLocaleString("en-IN");
       suggestions.push({
-        label: lang === "hi" ? `₹${tenderAmount} लें` : `Ask ₹${tenderAmount}`,
+        label: lang === "hi" ? `₹${formattedTender} लें` : `Ask ₹${formattedTender}`,
         tenderAmount,
         changeDue: cleanReturn,
         reason:
           lang === "hi"
-            ? `सीधा ₹${cleanReturn} नोट वापस (चिल्लर बचत)`
-            : `Return ₹${cleanReturn} note`,
+            ? `सीधा ₹${formattedReturn} नोट वापस (चिल्लर बचत)`
+            : `Return ₹${formattedReturn} note`,
         isChillarSaver: true,
       });
     }
@@ -61,9 +63,10 @@ export function computeSmartTenders(
 ): SmartTenderSuggestion[] {
   if (totalMinor <= 0) return [];
   const total = Math.ceil(totalMinor / 100);
+  const formattedTotal = total.toLocaleString("en-IN");
   const suggestions: SmartTenderSuggestion[] = [
     {
-      label: lang === "hi" ? `बराबर ₹${total}` : `Exact ₹${total}`,
+      label: lang === "hi" ? `बराबर ₹${formattedTotal}` : `Exact ₹${formattedTotal}`,
       tenderAmount: total,
       changeDue: 0,
       reason: lang === "hi" ? "कोई चिल्लर नहीं" : "Exact change",
@@ -80,11 +83,13 @@ export function computeSmartTenders(
   const nextNotes = [50, 100, 200, 500, 1000, 2000];
   for (const note of nextNotes) {
     if (note > total && !suggestions.some((s) => s.tenderAmount === note)) {
+      const formattedNote = note.toLocaleString("en-IN");
+      const formattedDiff = (note - total).toLocaleString("en-IN");
       suggestions.push({
-        label: `₹${note}`,
+        label: `₹${formattedNote}`,
         tenderAmount: note,
         changeDue: note - total,
-        reason: lang === "hi" ? `₹${note - total} वापस` : `Return ₹${note - total}`,
+        reason: lang === "hi" ? `₹${formattedDiff} वापस` : `Return ₹${formattedDiff}`,
       });
     }
     if (suggestions.length >= 5) break;

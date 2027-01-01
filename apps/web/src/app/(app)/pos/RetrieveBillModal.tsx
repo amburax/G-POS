@@ -215,7 +215,7 @@ export function RetrieveBillModal({ open, onClose, onRetrieve }: RetrieveBillMod
                 {bills.map((bill) => {
                   const totalItems = bill.items.reduce((sum, item) => sum + item.quantity, 0);
                   const totalMinor = bill.items.reduce(
-                    (sum, item) => sum + item.quantity * item.variant.priceMinor,
+                    (sum, item) => sum + item.quantity * Number(item.variant?.priceMinor ?? 0),
                     0,
                   );
                   return (

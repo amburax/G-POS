@@ -325,6 +325,7 @@ export interface SaleDetail {
   storeCity: string;
   storeState: string;
   storePostalCode: string | null;
+  storeGstin: string | null;
   cashierName: string;
   posTerminal: string | null;
   posShiftStart: Date | null;
@@ -403,6 +404,7 @@ export async function getSaleDetail(params: {
           postalCode: true,
         },
       },
+      tenant: { select: { taxId: true } },
       cashier: { select: { name: true } },
       customer: { select: { name: true, phone: true, gstin: true } },
       posSession: {
@@ -472,6 +474,7 @@ export async function getSaleDetail(params: {
     storeCity: sale.store.city,
     storeState: sale.store.state,
     storePostalCode: sale.store.postalCode,
+    storeGstin: sale.tenant?.taxId ?? null,
     cashierName: sale.cashier.name,
     discountReason: sale.discountReason,
     discountAuthorisedByName: discountAuthoriser?.name ?? null,

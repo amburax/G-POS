@@ -209,17 +209,43 @@ export function LineDiscountModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">Reason for Line Discount</label>
+            <label htmlFor="line-discount-reason" className="block text-xs font-semibold text-slate-700">Reason for Line Discount</label>
             <input
+              id="line-discount-reason"
               type="text"
               value={reason}
               onChange={(e) => {
                 setReason(e.target.value);
                 setError(null);
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  onClose();
+                }
+              }}
               placeholder="e.g. Seasonal deal, Minor seam stitch, Counter privilege"
               className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
             />
+            <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Quick discount reasons">
+              {["Regular customer", "Minor flaw", "Clearance", "Seasonal deal"].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setReason(preset);
+                    setError(null);
+                  }}
+                  className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                    reason === preset
+                      ? "border-sky-500 bg-sky-50 text-sky-800"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-sky-300 hover:bg-sky-50"
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Impact preview */}

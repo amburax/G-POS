@@ -113,7 +113,7 @@ export async function listHeldBills(input: ListHeldBillsInput) {
       heldByUser: { select: { id: true, name: true } },
       items: {
         include: {
-          variant: { select: { id: true, sku: true } }
+          variant: { select: { id: true, sku: true, priceMinor: true } }
         }
       },
     },

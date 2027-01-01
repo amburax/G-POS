@@ -47,9 +47,9 @@ export function WhatsAppReceiptButton({
           type="button"
           onClick={() => setOpen(true)}
           data-testid="success-share-whatsapp"
-          className={`inline-flex h-[52px] items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[14px] font-medium text-slate-800 transition-colors hover:border-emerald-200 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${className}`}
+          className={`inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white text-[13.5px] font-medium text-slate-800 transition-colors hover:border-emerald-200 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${className}`}
         >
-          <MessageCircle className="h-5 w-5 text-emerald-600" />
+          <MessageCircle className="h-4 w-4 text-emerald-600" />
           Share via WhatsApp
         </button>
       ) : (
