@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { type PosDeviceView } from "@/server/pos/posDeviceQueries";
 import { type PosDeviceStatus } from "@/server/pos/posDevice";
 import { apiRequest } from "@/client/platform/apiClient";
+import { formatDateTime } from "@/app/(app)/sales/formatDateTime";
 import {
   Card,
   DataTable,
@@ -143,67 +144,106 @@ export function TerminalManager() {
   if (error) return <ErrorState title="Error" description={error} action={<button onClick={() => void loadDevices()} className={buttonClass("secondary")}>Retry</button>} />;
   if (devices.length === 0) return <EmptyState title="No Terminals" description="There are no POS terminals registered to this store." />;
 
+  const inactiveDevices = devices.filter(
+    (d) => d.status === "PAIRING_EXPIRED" || d.status === "DISABLED",
+  );
+  const collapseInactive = inactiveDevices.length > 2;
+  const visibleDevices = collapseInactive
+    ? devices.filter((d) => d.status === "ACTIVE" || d.status === "PENDING_ACTIVATION")
+    : devices;
+
+  const renderDeviceRow = (device: PosDeviceView, secondaryActions = false) => (
+    <tr key={device.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
+      <Td className="font-medium text-slate-900">{device.name}</Td>
+      <Td className="text-slate-500">{device.code}</Td>
+      <Td>{formatStatus(device.status)}</Td>
+      <Td className="text-slate-500">
+        {device.lastSeenAt ? formatDateTime(new Date(device.lastSeenAt)) : "Never"}
+      </Td>
+      <Td align="right">
+        <div className="flex justify-end gap-2">
+          {device.status !== "DISABLED" && (
+            <button
+              type="button"
+              className={buttonClass("secondary")}
+              onClick={() => setDisableTarget(device)}
+              disabled={mutatingId === device.id}
+              aria-label={`Disable ${device.name}`}
+            >
+              {mutatingId === device.id ? "Disabling..." : "Disable"}
+            </button>
+          )}
+          {(device.status === "PENDING_ACTIVATION" || device.status === "PAIRING_EXPIRED") && (
+            <button
+              type="button"
+              className={buttonClass(
+                secondaryActions || device.status === "PAIRING_EXPIRED" ? "secondary" : "primary",
+              )}
+              onClick={() => void handleNewCode(device)}
+              disabled={mutatingId === device.id}
+              aria-label={`New pairing code for ${device.name}`}
+            >
+              {mutatingId === device.id ? "Working..." : "New pairing code"}
+            </button>
+          )}
+          {device.status === "DISABLED" && (
+            <button
+              type="button"
+              className={buttonClass(secondaryActions ? "secondary" : "primary")}
+              onClick={() => setRepairTarget(device)}
+              disabled={mutatingId === device.id}
+              aria-label={`Re-pair ${device.name}`}
+            >
+              {mutatingId === device.id ? "Working..." : "Re-pair"}
+            </button>
+          )}
+        </div>
+      </Td>
+    </tr>
+  );
+
   return (
     <div>
       <Card>
-        <DataTable>
-          <thead>
-            <tr>
-              <Th>Name</Th>
-              <Th>Code</Th>
-              <Th>Status</Th>
-              <Th>Last Seen</Th>
-              <Th align="right">Actions</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {devices.map((device) => (
-              <tr key={device.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
-                <Td className="font-medium text-slate-900">{device.name}</Td>
-                <Td className="text-slate-500">{device.code}</Td>
-                <Td>{formatStatus(device.status)}</Td>
-                <Td className="text-slate-500">{device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : "Never"}</Td>
-                <Td align="right">
-                  <div className="flex justify-end gap-2">
-                    {device.status !== "DISABLED" && (
-                      <button
-                        type="button"
-                        className={buttonClass("secondary")}
-                        onClick={() => setDisableTarget(device)}
-                        disabled={mutatingId === device.id}
-                        aria-label={`Disable ${device.name}`}
-                      >
-                        {mutatingId === device.id ? "Disabling..." : "Disable"}
-                      </button>
-                    )}
-                    {(device.status === "PENDING_ACTIVATION" || device.status === "PAIRING_EXPIRED") && (
-                      <button
-                        type="button"
-                        className={buttonClass("primary")}
-                        onClick={() => void handleNewCode(device)}
-                        disabled={mutatingId === device.id}
-                        aria-label={`New pairing code for ${device.name}`}
-                      >
-                        {mutatingId === device.id ? "Working..." : "New pairing code"}
-                      </button>
-                    )}
-                    {device.status === "DISABLED" && (
-                      <button
-                        type="button"
-                        className={buttonClass("primary")}
-                        onClick={() => setRepairTarget(device)}
-                        disabled={mutatingId === device.id}
-                        aria-label={`Re-pair ${device.name}`}
-                      >
-                        {mutatingId === device.id ? "Working..." : "Re-pair"}
-                      </button>
-                    )}
-                  </div>
-                </Td>
+        {visibleDevices.length > 0 ? (
+          <DataTable>
+            <thead>
+              <tr>
+                <Th>Name</Th>
+                <Th>Code</Th>
+                <Th>Status</Th>
+                <Th>Last Seen</Th>
+                <Th align="right">Actions</Th>
               </tr>
-            ))}
-          </tbody>
-        </DataTable>
+            </thead>
+            <tbody>{visibleDevices.map((device) => renderDeviceRow(device, false))}</tbody>
+          </DataTable>
+        ) : (
+          <p className="px-4 py-4 text-sm text-slate-600">
+            No active or pending terminals in this store. Open the list below to re-pair an expired terminal.
+          </p>
+        )}
+        {collapseInactive && (
+          <details className="border-t border-slate-200 bg-slate-50/50">
+            <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-600 hover:text-slate-900">
+              Expired &amp; disabled terminals ({inactiveDevices.length})
+            </summary>
+            <div className="border-t border-slate-200 bg-white">
+              <DataTable>
+                <thead>
+                  <tr>
+                    <Th>Name</Th>
+                    <Th>Code</Th>
+                    <Th>Status</Th>
+                    <Th>Last Seen</Th>
+                    <Th align="right">Actions</Th>
+                  </tr>
+                </thead>
+                <tbody>{inactiveDevices.map((device) => renderDeviceRow(device, true))}</tbody>
+              </DataTable>
+            </div>
+          </details>
+        )}
       </Card>
 
       <dialog ref={disableDialogRef} className="rounded-xl border border-slate-200 p-6 shadow-xl backdrop:bg-slate-900/50 open:animate-in open:fade-in open:zoom-in-95" onClose={() => { setDisableTarget(null); setMutationError(null); }}>

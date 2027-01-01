@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Printer, Usb, Bluetooth, DollarSign, Scissors, CheckCircle2, AlertCircle, Play, RotateCcw } from "lucide-react";
+import { Printer, Usb, Bluetooth, IndianRupee, Scissors, CheckCircle2, AlertCircle, Play, RotateCcw } from "lucide-react";
 import { EscPosBuilder, WebPrinterDriver } from "@/client/hardware/escpos";
 
 export function PrinterTestBench() {
@@ -135,7 +135,7 @@ export function PrinterTestBench() {
 
         <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
           <div className="flex items-center gap-2 font-semibold text-slate-800 text-xs">
-            <DollarSign className="h-4 w-4 text-emerald-600" /> Cash Drawer Kick
+            <IndianRupee className="h-4 w-4 text-emerald-600" /> Cash Drawer Kick
           </div>
           <p className="mt-1 text-[11px] text-slate-500">
             Send Pin 2/5 pulse through printer&apos;s RJ11 port to open the cash drawer instantly.
@@ -145,7 +145,7 @@ export function PrinterTestBench() {
             onClick={handleDrawerPulseOnly}
             className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
           >
-            <DollarSign className="h-3.5 w-3.5" /> Kick Drawer
+            <IndianRupee className="h-3.5 w-3.5" /> Kick Drawer
           </button>
         </div>
       </div>

@@ -345,24 +345,28 @@ export function QueuedBillsDialog({
 }: Parameters<typeof QueuedBillsList>[0] & { open: boolean; onClose: () => void }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Offline bills"
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-2xl"
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-900">Offline bills</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-9 rounded-md px-3 text-xs font-semibold text-slate-600 hover:bg-slate-200"
-          >
-            Close
-          </button>
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 p-4">
+      <div className="flex min-h-full items-center justify-center">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Offline bills"
+          className="flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-2xl"
+        >
+          <div className="mb-3 flex shrink-0 items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">Offline bills</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-9 rounded-md px-3 text-xs font-semibold text-slate-600 hover:bg-slate-200"
+            >
+              Close
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <QueuedBillsList {...list} />
+          </div>
         </div>
-        <QueuedBillsList {...list} />
       </div>
     </div>
   );

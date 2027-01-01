@@ -10,6 +10,7 @@ import { Button, Chip, Field, inputClass, Panel } from "./primitives";
 import { ErrorBanner } from "./ErrorBanner";
 import { PairTerminal } from "./PairTerminal";
 import { QueuedCloseGuard, type QueueOverride } from "@/client/pos/QueuedCloseGuard";
+import { formatDateOnly } from "@/app/(app)/sales/formatDateTime";
 
 /**
  * Starting, running and ending a shift.
@@ -111,6 +112,11 @@ function DevicePicker({
 }) {
   const usable = devices.filter((device) => device.status === "ACTIVE");
   const unusable = devices.filter((device) => device.status !== "ACTIVE");
+  const pendingPairable = unusable.filter((device) => device.status === "PENDING_ACTIVATION");
+  const expiredOrDisabled = unusable.filter(
+    (device) => device.status === "PAIRING_EXPIRED" || device.status === "DISABLED",
+  );
+  const collapseExpired = usable.length > 0 && expiredOrDisabled.length > 2;
 
   if (devices.length === 0) {
     return (
@@ -142,7 +148,14 @@ function DevicePicker({
                     : "border-amb-line-strong bg-amb-raised hover:bg-amb-sunken"
                 }`}
               >
-                <span className="block text-sm font-semibold text-amb-ink">{device.code}</span>
+                <span className="flex items-center justify-between gap-2 text-sm font-semibold text-amb-ink">
+                  <span>{device.code}</span>
+                  {device.activeSessionId && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      Shift open
+                    </span>
+                  )}
+                </span>
                 <span className="block text-xs text-amb-ink-muted">{device.name}</span>
               </button>
             ))}
@@ -150,9 +163,10 @@ function DevicePicker({
         </fieldset>
       )}
 
-      {unusable.length > 0 && (
+      {/* Pending terminals (or all unusable if no active terminal exists yet) */}
+      {(collapseExpired ? pendingPairable.length > 0 : unusable.length > 0) && (
         <ul className="space-y-1 rounded-amb border border-amb-line bg-amb-sunken px-3 py-2">
-          {unusable.map((device) => (
+          {(collapseExpired ? pendingPairable : unusable).map((device) => (
             <li key={device.id} className="flex items-center justify-between gap-2 text-sm">
               <span className="text-amb-ink-secondary">
                 {device.code} · {device.name}
@@ -171,8 +185,36 @@ function DevicePicker({
         </ul>
       )}
 
-      {unusable.some((device) => device.status !== "DISABLED") && (
+      {!collapseExpired && unusable.some((device) => device.status !== "DISABLED") && (
         <PairTerminal devices={unusable.filter((device) => device.status !== "DISABLED")} />
+      )}
+      {collapseExpired && pendingPairable.length > 0 && (
+        <PairTerminal devices={pendingPairable} />
+      )}
+
+      {collapseExpired && (
+        <details className="rounded-amb border border-amb-line bg-amb-sunken px-3 py-2">
+          <summary className="min-h-11 flex cursor-pointer items-center text-xs font-semibold text-amb-ink-secondary hover:text-amb-ink">
+            Inactive &amp; expired terminals ({expiredOrDisabled.length})
+          </summary>
+          <div className="mt-2 space-y-3 pb-1">
+            <ul className="space-y-1">
+              {expiredOrDisabled.map((device) => (
+                <li key={device.id} className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-amb-ink-secondary">
+                    {device.code} · {device.name}
+                  </span>
+                  <Chip tone={device.status === "DISABLED" ? "critical" : "caution"}>
+                    {device.status === "DISABLED" ? "Disabled" : "Pairing expired"}
+                  </Chip>
+                </li>
+              ))}
+            </ul>
+            {expiredOrDisabled.some((d) => d.status !== "DISABLED") && (
+              <PairTerminal devices={expiredOrDisabled.filter((d) => d.status !== "DISABLED")} />
+            )}
+          </div>
+        </details>
       )}
     </div>
   );
@@ -244,7 +286,7 @@ export function SessionPanel({
   const cashHint =
     opening.suggestedMinor != null
       ? `Filled in from the cash counted at the last close${
-          opening.fromClosedAt ? ` (${new Date(opening.fromClosedAt).toLocaleDateString()})` : ""
+          opening.fromClosedAt ? ` (${formatDateOnly(new Date(opening.fromClosedAt))})` : ""
         }. Change it if the drawer differs.`
       : "Count the notes and coins in the drawer before the first sale.";
 
