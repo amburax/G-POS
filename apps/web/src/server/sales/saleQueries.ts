@@ -330,7 +330,7 @@ export interface SaleDetail {
   posTerminal: string | null;
   posShiftStart: Date | null;
   posShiftEnd: Date | null;
-  customer: { name: string; phone: string | null; gstin: string | null } | null;
+  customer: { id: string; name: string; phone: string | null; gstin: string | null } | null;
   items: {
     id: string;
     name: string;
@@ -406,7 +406,7 @@ export async function getSaleDetail(params: {
       },
       tenant: { select: { taxId: true } },
       cashier: { select: { name: true } },
-      customer: { select: { name: true, phone: true, gstin: true } },
+      customer: { select: { id: true, name: true, phone: true, gstin: true } },
       posSession: {
         select: {
           openedAt: true,
@@ -481,7 +481,7 @@ export async function getSaleDetail(params: {
     posTerminal: sale.posSession?.posDevice.name ?? sale.posSession?.posDevice.code ?? null,
     posShiftStart: sale.posSession?.openedAt ?? null,
     posShiftEnd: sale.posSession?.closedAt ?? null,
-    customer: sale.customer ? { name: sale.customer.name, phone: sale.customer.phone, gstin: sale.customer.gstin } : null,
+    customer: sale.customer ? { id: sale.customer.id, name: sale.customer.name, phone: sale.customer.phone, gstin: sale.customer.gstin } : null,
     // Snapshots, not live joins: the bill shows what was charged, not what the catalogue
     // says today.
     items: sale.items.map((i) => ({

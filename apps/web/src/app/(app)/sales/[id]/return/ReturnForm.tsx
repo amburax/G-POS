@@ -268,7 +268,7 @@ export function ReturnForm({
 
         <div className="mt-4 flex flex-wrap gap-2">
           <Link
-            href={`/sales//returns/${created.id}`}
+            href={`/sales/${saleId}/returns/${created.id}`}
             className="amb-press amb-focus inline-flex h-11 items-center justify-center rounded-lg bg-primary px-4 text-[13px] font-semibold text-white"
           >
             View return
@@ -390,21 +390,6 @@ export function ReturnForm({
             );
           })}
         </ul>
-
-        <div className="mt-4">
-          <label htmlFor="return-reason" className="mb-1 block text-[11.5px] font-medium text-secondary">
-            Reason <span className="font-normal text-tertiary">(optional)</span>
-          </label>
-          <input
-            id="return-reason"
-            type="text"
-            maxLength={500}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Damaged, wrong size, customer changed their mind…"
-            className="amb-focus h-11 w-full rounded-lg border border-border bg-background-card px-3 text-[13px] text-primary placeholder:text-tertiary"
-          />
-        </div>
       </section>
 
       {/* -------------------------------------------------------- the refund */}

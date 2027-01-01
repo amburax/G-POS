@@ -5,6 +5,8 @@ import { resolvePosContext } from "@/server/sales/posContext";
 import { getSaleDetail } from "@/server/sales/saleQueries";
 import { getReturnedQuantities } from "@/server/sales/returnQueries";
 import { canAuthorizeReturn } from "@/server/sales/returnRoles";
+import { canHandleCash, expectedDrawerCash, listOpenSessions } from "@/server/pos/cashRegister";
+import { db } from "@/server/db";
 import { ExchangeClient } from "./ExchangeClient";
 
 export const metadata = {
@@ -44,12 +46,25 @@ export default async function ExchangePage({ params }: { params: Promise<{ id: s
       name: i.name,
       sku: i.sku,
       unitPriceMinor: i.unitPriceMinor,
-      lineTotalMinor: i.lineTotalMinor,
+      lineTotalMinor: i.lineTotalMinor - i.lineDiscountMinor,
       soldQuantity: i.quantity,
       alreadyReturned: ret,
       returnableQuantity: Math.max(0, i.quantity - ret),
     };
   });
+
+  const actor = { tenantId: ctx.context.tenantId, userId: ctx.context.userId, tenantRole: ctx.context.tenantRole };
+  const openSessions = await listOpenSessions({ tenantId: ctx.context.tenantId, storeId: ctx.context.storeId });
+  const tills: { id: string; label: string; cashMinor: number; mine: boolean }[] = [];
+  for (const s of openSessions) {
+    if (!(await canHandleCash(actor, { cashierUserId: s.cashierUserId, storeId: ctx.context.storeId }))) continue;
+    tills.push({
+      id: s.id,
+      label: `${s.posDevice.name} · ${s.cashier.name}`,
+      cashMinor: await expectedDrawerCash(db, ctx.context.tenantId, s.id),
+      mine: s.cashierUserId === ctx.context.userId,
+    });
+  }
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
@@ -58,6 +73,7 @@ export default async function ExchangePage({ params }: { params: Promise<{ id: s
         billNumber={sale.billNumber}
         customerName={sale.customer?.name ?? null}
         returnableLines={returnableLines}
+        tills={tills}
       />
     </div>
   );

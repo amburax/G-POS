@@ -44,16 +44,25 @@ export function exchangeErrorMessage(data: unknown): string {
   return typeof message === "string" && message.trim() ? message : "Exchange transaction failed.";
 }
 
+export interface ExchangePayoutTill {
+  id: string;
+  label: string;
+  cashMinor: number;
+  mine: boolean;
+}
+
 export function ExchangeClient({
   saleId,
   billNumber,
   customerName,
   returnableLines,
+  tills = [],
 }: {
   saleId: string;
   billNumber: string;
   customerName: string | null;
   returnableLines: ReturnableItem[];
+  tills?: ExchangePayoutTill[];
 }) {
   const router = useRouter();
 
@@ -70,6 +79,7 @@ export function ExchangeClient({
 
   // Settlement
   const [method, setMethod] = useState<"CASH" | "UPI" | "CARD">("CASH");
+  const [tillId, setTillId] = useState(() => (tills.find((t) => t.mine) ?? tills[0])?.id ?? "");
   const [reason, setReason] = useState("Customer requested item exchange / size swap");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,6 +151,7 @@ export function ExchangeClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          posSessionId: method === "CASH" && netDifferenceMinor < 0 ? tillId || undefined : undefined,
           returnItems,
           newLines: replacementCart.map((c) => ({ variantId: c.item.variantId, quantity: c.quantity })),
           settlement: { method },
@@ -186,7 +197,7 @@ export function ExchangeClient({
           <div>
             <p className="text-[10px] font-bold uppercase text-slate-500">Net Settled</p>
             <p className={`text-sm font-bold font-mono mt-0.5 ${successExchange.netDifferenceMinor > 0 ? "text-emerald-700" : successExchange.netDifferenceMinor < 0 ? "text-amber-700" : "text-slate-900"}`}>
-              {successExchange.netDifferenceMinor > 0 ? `Paid +${formatMinor(successExchange.netDifferenceMinor)}` : successExchange.netDifferenceMinor < 0 ? `Refunded ${formatMinor(Math.abs(successExchange.netDifferenceMinor))}` : "Even (₹0)"}
+              {successExchange.netDifferenceMinor > 0 ? `Paid +${formatMinor(successExchange.netDifferenceMinor)}` : successExchange.netDifferenceMinor < 0 ? `Refunded ${formatMinor(Math.abs(successExchange.netDifferenceMinor))}` : "Even (₹0.00)"}
             </p>
           </div>
         </div>
@@ -388,35 +399,71 @@ export function ExchangeClient({
           <div className="text-right">
             <span className="text-[10px] font-bold uppercase text-slate-400">Balance Calculation</span>
             <p className={`text-2xl font-black font-mono mt-0.5 ${netDifferenceMinor > 0 ? "text-emerald-400" : netDifferenceMinor < 0 ? "text-amber-400" : "text-white"}`}>
-              {netDifferenceMinor > 0 ? `Customer Pays +${formatMinor(netDifferenceMinor)}` : netDifferenceMinor < 0 ? `Refund to Customer -${formatMinor(Math.abs(netDifferenceMinor))}` : "Even Exchange (₹0)"}
+              {netDifferenceMinor > 0 ? `Customer Pays +${formatMinor(netDifferenceMinor)}` : netDifferenceMinor < 0 ? `Refund to Customer -${formatMinor(Math.abs(netDifferenceMinor))}` : "Even Exchange (₹0.00)"}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-400">Settlement Tender:</span>
-            <div className="flex gap-1.5">
-              {(["CASH", "UPI", "CARD"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMethod(m)}
-                  className={`rounded-lg px-3 py-1 text-xs font-bold transition-colors ${method === m ? "bg-white text-slate-950" : "bg-white/10 text-slate-300 hover:bg-white/20"}`}
-                >
-                  {m}
-                </button>
-              ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-400">Settlement Tender:</span>
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    { value: "CASH", label: "Cash" },
+                    { value: "UPI", label: "UPI" },
+                    { value: "CARD", label: "Card" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    onClick={() => setMethod(m.value)}
+                    className={`rounded-lg px-3 py-1 text-xs font-bold transition-colors ${method === m.value ? "bg-white text-slate-950" : "bg-white/10 text-slate-200 hover:bg-white/20"}`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            {netDifferenceMinor < 0 && method === "CASH" && (
+              <div className="flex items-center gap-2">
+                {tills.length > 0 ? (
+                  <select
+                    aria-label="Paid from till"
+                    value={tillId}
+                    onChange={(e) => setTillId(e.target.value)}
+                    className="h-9 rounded-lg border border-white/20 bg-slate-900 px-2.5 text-xs font-medium text-white"
+                  >
+                    {tills.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label} ({formatMinor(t.cashMinor)})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="text-xs font-medium text-amber-300">
+                    Open a till for Cash refunds, or choose UPI / Card.
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {error && <p className="text-xs font-bold text-rose-400">{error}</p>}
 
           <button
             type="button"
-            disabled={submitting || replacementCart.length === 0 || returnCreditMinor === 0}
+            disabled={
+              submitting ||
+              replacementCart.length === 0 ||
+              returnCreditMinor === 0 ||
+              (netDifferenceMinor < 0 && method === "CASH" && !tillId)
+            }
             onClick={handleProcessExchange}
-            className="amb-press inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-500 px-6 text-xs font-black text-slate-950 shadow-lg hover:bg-emerald-400 disabled:opacity-40"
+            className="amb-press inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-6 text-xs font-bold text-white shadow-lg hover:bg-emerald-500 disabled:opacity-40"
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Repeat className="h-4 w-4" />}
             Confirm &amp; Finalize Exchange

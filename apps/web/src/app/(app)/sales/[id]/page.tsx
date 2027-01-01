@@ -108,16 +108,6 @@ function initials(name: string): string {
 const ACTION =
   "inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-border bg-background-card px-4 text-[13px] font-medium";
 
-function PendingAction({ icon, label }: { icon: React.ReactNode; label: string }) {
-  return (
-    <button type="button" disabled title={`${label} is not available yet`} className={`${ACTION} cursor-not-allowed justify-center text-tertiary`}>
-      <span aria-hidden="true">{icon}</span>
-      {label}
-      <span className="sr-only"> (not available yet)</span>
-    </button>
-  );
-}
-
 /**
  * The one action on this page that is real but conditional.
  *
@@ -221,7 +211,7 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
   const receiptData = {
     storeName: sale.storeName,
     storeAddress: [sale.storeAddressLine, sale.storeCity, sale.storeState, sale.storePostalCode].filter(Boolean).join(", "),
-    storeGstin: null,
+    storeGstin: sale.storeGstin ?? null,
     storeState: sale.storeState,
     storeStateCode: "29", // Standard default (Karnataka / state code)
     billNumber: sale.billNumber,
@@ -308,10 +298,6 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
               isSameDay={isSameDay}
             />
           )}
-          <button type="button" disabled title="More actions are not available yet" className={`${ACTION} cursor-not-allowed text-tertiary`}>
-            More <ChevronDown aria-hidden="true" className="h-4 w-4" />
-            <span className="sr-only"> (not available yet)</span>
-          </button>
         </div>
       </div>
 
@@ -631,8 +617,21 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
             <Card title="Actions" index={5}>
               <div className="grid grid-cols-2 gap-2 px-4 pb-4 sm:grid-cols-3 [&_button]:gap-1.5 [&_button]:px-2 [&_button]:text-[11px]">
                 <PrintButton variant="tile" receiptData={receiptData} />
-                <PendingAction icon={<Mail className="h-4 w-4" />} label="Email Bill" />
-                <PendingAction icon={<MessageCircle className="h-4 w-4" />} label="WhatsApp" />
+                <a
+                  href={`mailto:?subject=${encodeURIComponent(`Bill ${sale.billNumber} — ${sale.storeName}`)}&body=${encodeURIComponent(`${sale.storeName}\nBill ${sale.billNumber}\nTotal: ${formatMinor(sale.totalMinor)}`)}`}
+                  className={`amb-press amb-focus ${ACTION} justify-center text-secondary hover:text-primary`}
+                >
+                  <Mail aria-hidden="true" className="h-4 w-4" />
+                  Email Bill
+                </a>
+                <WhatsAppReceiptButton
+                  billNumber={sale.billNumber}
+                  customerName={sale.customer?.name}
+                  customerPhone={sale.customer?.phone}
+                  storeName={sale.storeName}
+                  totalMinor={sale.totalMinor}
+                  className="h-10 justify-center rounded-lg"
+                />
                 <div className="col-span-2 grid grid-cols-2 gap-2 sm:col-span-3">
                   <ReturnAction saleId={sale.id} completed={completed} authorised={mayReturn} tile />
                   {completed ? (
@@ -662,9 +661,15 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
                   </span>
                 </li>
                 <li>
-                  <span className="flex items-center gap-2.5 py-1 text-tertiary" title="Bills record the customer by name only">
-                    <History aria-hidden="true" className="h-4 w-4" /> Customer Purchase History
-                  </span>
+                  {sale.customer ? (
+                    <Link href={`/customers/${sale.customer.id}/history`} className="flex items-center gap-2.5 py-1 text-primary hover:text-primary-active">
+                      <History aria-hidden="true" className="h-4 w-4 text-tertiary" /> Customer Purchase History
+                    </Link>
+                  ) : (
+                    <span className="flex items-center gap-2.5 py-1 text-tertiary" title="No named customer attached to this walk-in bill">
+                      <History aria-hidden="true" className="h-4 w-4" /> Walk-in customer
+                    </span>
+                  )}
                 </li>
                 <li>
                   <Link href="/products" className="flex items-center gap-2.5 py-1 text-primary hover:text-primary-active">

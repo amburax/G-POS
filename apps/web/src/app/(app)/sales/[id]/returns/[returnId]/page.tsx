@@ -1,9 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, RefreshCw, FileText, CheckCircle2, AlertCircle, Clock } from "lucide-react";
+import { ArrowLeft, Repeat, FileText } from "lucide-react";
 import { resolvePosContext } from "@/server/sales/posContext";
 import { getReturnDetail } from "@/server/sales/returnQueries";
 import { formatMinor } from "@/server/sales/saleTotals";
+import { formatDateTime } from "../../../formatDateTime";
+import { PrintButton } from "../../PrintButton";
 
 function methodLabel(method: string): string {
   return method === "UPI" ? "UPI" : method.charAt(0) + method.slice(1).toLowerCase();
@@ -49,12 +51,7 @@ function Pill({ children, tone }: { children: React.ReactNode; tone: "success" |
   );
 }
 
-function formatDateTime(date: Date): string {
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
-}
+// Date formatting shared via `formatDateTime` from `@/app/(app)/sales/formatDateTime`.
 
 import { cookies } from "next/headers";
 import { env } from "@/lib/env";
@@ -95,12 +92,42 @@ export default async function ReturnDetailPage({ params: paramsPromise }: { para
     erpText = "Pending Sync";
   }
 
+  const paidMinor = returnDetail.payments.reduce((sum, p) => sum + p.amountMinor, 0);
+  const khataSettledMinor = Math.max(0, returnDetail.totalRefundMinor - paidMinor);
+
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8">
+    <div className="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8 print:p-2">
+      {/* Printable Credit Note Shop Header */}
+      <div className="mb-4 hidden border-b border-slate-300 pb-3 print:block">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-base font-bold text-slate-900">
+              {returnDetail.storeName} (#{returnDetail.storeCode})
+            </p>
+            {returnDetail.storeAddress && (
+              <p className="text-xs text-slate-700">{returnDetail.storeAddress}</p>
+            )}
+            {returnDetail.storeGstin && (
+              <p className="text-xs font-semibold text-slate-800">
+                GSTIN: {returnDetail.storeGstin}
+              </p>
+            )}
+          </div>
+          <div className="text-right">
+            <p className="text-sm font-bold uppercase tracking-wider text-slate-900">Credit Note</p>
+            <p className="font-mono text-xs text-slate-700">Ref: {returnDetail.id}</p>
+            <p className="text-xs text-slate-700">
+              Original Bill: {returnDetail.originalBillNumber}
+            </p>
+            <p className="text-xs text-slate-700">{formatDateTime(returnDetail.createdAt)}</p>
+          </div>
+        </div>
+      </div>
+
       {/* Header */}
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 print:hidden">
             <Link
               href={`/sales/${returnDetail.originalSaleId}`}
               className="group flex items-center gap-1.5 text-[11px] font-medium text-tertiary hover:text-primary transition-colors"
@@ -110,14 +137,25 @@ export default async function ReturnDetailPage({ params: paramsPromise }: { para
             </Link>
           </div>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-primary sm:text-3xl">
-            Return Details
+            Credit Note / Return Details
           </h1>
           <p className="text-sm text-tertiary">
-            ID: <span className="font-mono text-xs">{returnDetail.id}</span>
+            ID: <span className="font-mono text-xs">{returnDetail.id}</span> · Original Bill:{" "}
+            <span className="font-mono text-xs font-semibold">{returnDetail.originalBillNumber}</span>
           </p>
         </div>
-        
-        <div className="flex items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {returnDetail.amburaxExchangeId && (
+            <Link
+              href={`/sales/${returnDetail.originalSaleId}/exchanges/${returnDetail.amburaxExchangeId}`}
+              className="amb-press inline-flex h-10 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              <Repeat className="h-3.5 w-3.5" />
+              View Exchange
+            </Link>
+          )}
+          <PrintButton variant="header" />
           <Pill tone={returnDetail.status === "COMPLETED" ? "success" : "neutral"}>
             {returnDetail.status}
           </Pill>
@@ -170,7 +208,7 @@ export default async function ReturnDetailPage({ params: paramsPromise }: { para
           </Card>
 
           <Card title="Refund Payments" index={2}>
-            {returnDetail.payments.length > 0 ? (
+            {returnDetail.payments.length > 0 || khataSettledMinor > 0 ? (
               <div className="relative overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
@@ -196,6 +234,16 @@ export default async function ReturnDetailPage({ params: paramsPromise }: { para
                         <td className="px-4 py-3 text-right tabular-nums">{formatMinor(payment.amountMinor)}</td>
                       </tr>
                     ))}
+                    {khataSettledMinor > 0 && (
+                      <tr className="text-primary text-xs bg-amber-50/50">
+                        <td className="px-4 py-3 font-medium">Off Khata (Udhar)</td>
+                        <td className="px-4 py-3">
+                          <Pill tone="success">ADJUSTED</Pill>
+                        </td>
+                        <td className="px-4 py-3 text-tertiary">Applied to unpaid balance</td>
+                        <td className="px-4 py-3 text-right tabular-nums font-semibold">{formatMinor(khataSettledMinor)}</td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>

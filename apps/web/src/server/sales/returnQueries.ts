@@ -44,7 +44,11 @@ export interface ReturnDetail {
   erpInvoiceId: string | null;
   originalSaleId: string;
   originalBillNumber: string;
+  amburaxExchangeId: string | null;
   storeName: string;
+  storeCode: string;
+  storeAddress: string;
+  storeGstin: string | null;
   items: {
     id: string;
     /** From the original sale line's snapshot, not the live product. */
@@ -98,7 +102,16 @@ export async function getReturnDetail(params: {
       erpSyncStatus: true,
       erpInvoiceId: true,
       originalSaleId: true,
-      originalSale: { select: { billNumber: true, store: { select: { name: true } } } },
+      amburaxExchangeId: true,
+      originalSale: {
+        select: {
+          billNumber: true,
+          tenant: { select: { taxId: true } },
+          store: {
+            select: { name: true, code: true, addressLine: true, city: true, state: true, postalCode: true },
+          },
+        },
+      },
       items: {
         select: {
           id: true,
@@ -138,7 +151,18 @@ export async function getReturnDetail(params: {
     erpInvoiceId: saleReturn.erpInvoiceId,
     originalSaleId: saleReturn.originalSaleId,
     originalBillNumber: saleReturn.originalSale.billNumber,
+    amburaxExchangeId: saleReturn.amburaxExchangeId,
     storeName: saleReturn.originalSale.store.name,
+    storeCode: saleReturn.originalSale.store.code,
+    storeAddress: [
+      saleReturn.originalSale.store.addressLine,
+      saleReturn.originalSale.store.city,
+      saleReturn.originalSale.store.state,
+      saleReturn.originalSale.store.postalCode,
+    ]
+      .filter(Boolean)
+      .join(", "),
+    storeGstin: saleReturn.originalSale.tenant?.taxId ?? null,
     items: saleReturn.items.map((item) => ({
       id: item.id,
       name: item.originalSaleItem.nameSnapshot,

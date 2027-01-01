@@ -8,6 +8,7 @@ import { ServiceUnavailableScreen } from "@/app/ServiceUnavailableScreen";
 import { resolvePosContext } from "@/server/sales/posContext";
 import { getExchangesList, type ExchangesListResult } from "@/server/sales/exchangeQueries";
 import { formatMinor } from "@/server/sales/saleTotals";
+import { formatDateTime } from "../formatDateTime";
 
 export const metadata = {
   title: "Exchanges | AMBURAX",
@@ -40,12 +41,7 @@ function methodLabel(method: string | null): string {
   return method === "UPI" ? "UPI" : method.charAt(0) + method.slice(1).toLowerCase();
 }
 
-function formatDateTime(date: Date): string {
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(date));
-}
+// Uses shared IST DD MMM YYYY date formatting from `../formatDateTime`.
 
 export default async function ExchangesListPage({
   searchParams,
