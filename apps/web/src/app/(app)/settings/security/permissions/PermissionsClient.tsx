@@ -22,6 +22,7 @@ import {
   Store,
 } from "lucide-react";
 import type { TenantStaffMember, PendingInvitationSummary } from "@/server/identity/staffPermissionsService";
+import { formatDateOnly } from "@/app/(app)/sales/formatDateTime";
 
 const IDLE: PermissionsActionState = { status: "idle" };
 
@@ -32,6 +33,7 @@ const ROLE_LABELS: Record<string, { title: string; color: string }> = {
   SALES_ASSOCIATE: { title: "Sales Associate", color: "bg-amber-100 text-amber-800 border-amber-200" },
   INVENTORY_MANAGER: { title: "Inventory Manager", color: "bg-indigo-100 text-indigo-800 border-indigo-200" },
   ACCOUNTANT: { title: "Accountant", color: "bg-teal-100 text-teal-800 border-teal-200" },
+  STAFF: { title: "Staff", color: "bg-slate-100 text-slate-700 border-slate-200" },
 };
 
 export function PermissionsClient({
@@ -315,7 +317,7 @@ function StaffRow({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              {member.email} &middot; Last login: {member.lastLoginAt ? new Date(member.lastLoginAt).toLocaleDateString() : "Never"}
+              {member.email} &middot; Last login: {member.lastLoginAt ? formatDateOnly(new Date(member.lastLoginAt)) : "Never"}
             </p>
           </div>
         </div>
@@ -504,7 +506,7 @@ function StaffRow({
               className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600 font-medium"
             >
               <Store className="h-3 w-3 text-slate-400" />
-              {s.storeName}: <strong className="text-slate-800">{s.role}</strong>
+              {s.storeName}: <strong className="text-slate-800">{ROLE_LABELS[s.role]?.title ?? s.role}</strong>
             </span>
           ))}
         </div>

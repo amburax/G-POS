@@ -64,30 +64,32 @@ export function GrnInwardScanner({ lines, onCountUpdate, counts }: InwardScanner
         Scan incoming carton barcodes or product tags to tally units directly against order lines.
       </p>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleScan(scanInput);
-        }}
-        className="flex gap-2"
-      >
+      <div className="flex gap-2">
         <div className="relative flex-1">
           <Barcode className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
             type="text"
             value={scanInput}
             onChange={(e) => setScanInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.stopPropagation();
+                handleScan(scanInput);
+              }
+            }}
             placeholder="Scan barcode or enter SKU and press Enter..."
             className="w-full h-10 pl-9 pr-3 rounded-lg border border-slate-300 bg-white text-xs font-mono placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-500"
           />
         </div>
         <button
-          type="submit"
+          type="button"
+          onClick={() => handleScan(scanInput)}
           className="px-3.5 py-2 rounded-lg bg-sky-700 text-white text-xs font-semibold hover:bg-sky-800 transition-colors shadow-sm cursor-pointer"
         >
           Verify
         </button>
-      </form>
+      </div>
 
       {feedback && (
         <div
