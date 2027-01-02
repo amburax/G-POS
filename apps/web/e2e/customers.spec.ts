@@ -14,8 +14,8 @@ test.describe("F6.1 Customer Directory", () => {
   test("loads the customer due & khata page and displays khata metrics", async ({ page }) => {
     await page.goto("/khata");
     await expect(page.locator("text=Customer Due & Khata")).toBeVisible();
-    await expect(page.locator("text=Total Customers")).toBeVisible();
     await expect(page.locator("text=Total Due Amount")).toBeVisible();
+    await expect(page.locator("text=Overdue Customers")).toBeVisible();
     await expect(page.locator("text=Active Khata")).toBeVisible();
   });
 

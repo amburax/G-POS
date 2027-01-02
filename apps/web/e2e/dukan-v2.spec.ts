@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { E2E_EMAIL, E2E_PASSWORD } from "./credentials";
 
 async function signInWithDevWarmup(page: Page): Promise<void> {
-  await page.goto("/auth/login", { waitUntil: "domcontentloaded", timeout: 90_000 });
+  // "load", not "domcontentloaded": typing before React hydrates the form loses the input.
+  await page.goto("/auth/login", { waitUntil: "load", timeout: 90_000 });
   await page.getByLabel(/email/i).fill(E2E_EMAIL);
   await page.getByLabel("Password", { exact: true }).fill(E2E_PASSWORD);
   await page.getByRole("button", { name: /sign in|log ?in/i }).click();

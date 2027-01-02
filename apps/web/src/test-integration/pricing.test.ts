@@ -464,8 +464,10 @@ describe("unit awareness", () => {
 });
 
 describe("validity windows against the database", () => {
-  const past = new Date("2026-01-01T00:00:00.000Z");
-  const future = new Date("2026-12-31T00:00:00.000Z");
+  // Relative to today: fixed dates expired on 2027-01-01 and turned "not started yet" into "expired".
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const past = new Date(Date.now() - 180 * DAY_MS);
+  const future = new Date(Date.now() + 180 * DAY_MS);
 
   it("an expired price is not used", async () => {
     const list = await makeList(ownerA, "Seasonal");
