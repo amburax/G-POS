@@ -22,7 +22,7 @@
         { "id": "POS-10", "t": "Accessible toasts replace alert/confirm", "done": true, "ref": "UI-TOAST-01", "be": "na", "ui": "done", "test": "passed" },
         { "id": "POS-11", "t": "Checkout p95 under 350 ms over a remote database", "done": false, "ref": "PERF-GAP-01", "be": "part", "ui": "done", "test": "failed", "ev": "Local estimate 2026-12-26 (apps/web/scripts/bench/checkout-latency.ts): a 4-line checkout makes 26 database round trips, about 25 in sequence. p95 by round-trip time: 0 ms 106, 2 ms 190, 10 ms 367, 20 ms 737, 35 ms 1056. The target holds only with the database within about 9 ms, so the app and database must share a region. Proof still needs staging (TSK-015).", "x": "Benchmark checkout on co-located staging once TSK-015 allows a staging server" }
       ],
-      "defects": [{ "id": "PERF-GAP-01", "status": "Open", "severity": "high", "feature": "POS-11", "title": "Checkout misses p95 < 350 ms over a remote DB", "repro": "Run the checkout load test against a database on another host." }],
+      "defects": [{ "id": "PERF-GAP-01", "status": "Open", "severity": "high", "feature": "POS-11", "title": "Checkout misses p95 < 350 ms over a remote DB", "repro": "Run the checkout load test against a database on another host." }, { "id": "UIA-10", "status": "Open", "severity": "high", "feature": "POS-02", "title": "An item discount on /pos was refused at checkout; the audit's workaround spread it over every item and could put a garment in the wrong GST slab, so item discounts are off until D-20", "repro": "On /pos add a Rs 1,100 shirt and a Rs 2,000 jeans, give the shirt Rs 200 off: the server allocates the Rs 200 by value, the shirt stays above Rs 1,000 and is taxed 12% instead of 5%." }, { "id": "UIA-11", "status": "Fixed", "severity": "medium", "feature": "POS-05", "title": "Retrieve Bill showed Rs NaN for every held bill", "repro": "Hold a bill on /pos, open Retrieve Bill: each row showed NaN. Test: posGroup2Fixes." }],
       "blockers": ["BLK-002"]
     },
     {
@@ -72,7 +72,7 @@
         { "id": "RET-05", "t": "Over-return race closed (row lock)", "done": true, "ref": "FIN-RET-CONC-01", "be": "done", "ui": "na", "test": "passed" },
         { "id": "RET-06", "t": "Concurrent void race closed", "done": true, "ref": "FIN-VOID-CONC-01", "be": "done", "ui": "na", "test": "passed" }
       ],
-      "defects": [],
+      "defects": [{ "id": "UIA-12", "status": "Fixed", "severity": "high", "feature": "RET-01", "title": "After a return, the link to the credit note was broken (/sales//returns/...)", "repro": "Return an item from /sales/[id]/return and follow the confirmation link. Test: salesGroup4Fixes." }, { "id": "UIA-13", "status": "Fixed", "severity": "medium", "feature": "RET-03", "title": "The exchange screen showed return credit before the bill discount, and a cash refund could not pick a till", "repro": "Exchange a discounted item for a cheaper one, pay back in cash. Test: salesGroup4Fixes." }],
       "blockers": []
     },
     {
@@ -106,7 +106,8 @@
       ],
       "defects": [
         { "id": "E2E-CAT-01", "status": "Verified", "severity": "medium", "feature": "CAT-04", "title": "catalog spec targets the old Add Product form", "repro": "npx playwright test e2e/catalog" },
-        { "id": "E2E-CAT-02", "status": "Verified", "severity": "medium", "feature": "CAT-05", "title": "Renamed product not found by search; possible app bug", "repro": "Rename a product, then search for the new name." }
+        { "id": "E2E-CAT-02", "status": "Verified", "severity": "medium", "feature": "CAT-05", "title": "Renamed product not found by search; possible app bug", "repro": "Rename a product, then search for the new name." },
+        { "id": "UIA-06", "status": "Open", "severity": "low", "feature": "CAT-03", "title": "Demo product images point to files that do not exist", "repro": "Open /pos or /inventory with demo data: the network log shows 404 for /products/silk-fabric.jpg." }
       ],
       "blockers": []
     },
@@ -161,7 +162,7 @@
         { "id": "KHT-06", "t": "Debt hidden from general search", "done": true, "ref": "SEC-PRIV-01", "be": "done", "ui": "done", "test": "passed" },
         { "id": "KHT-07", "t": "Customer due computed from the ledger", "done": true, "ref": "FIN-KHATA-DRIFT-01", "be": "done", "ui": "done", "test": "passed", "ev": "Integration: customerUdhar.test.ts, 'customer due follows the receivable ledger' (3 tests). The till's due now follows the same rule as the khata book." }
       ],
-      "defects": [{ "id": "FIN-KHATA-DRIFT-01", "status": "Verified", "severity": "high", "feature": "KHT-07", "title": "Due computed from sales minus payments, not the ledger", "repro": "Post a manual ledger adjustment, then compare the customer due." }, { "id": "FIN-KHATA-RET-01", "status": "Verified", "severity": "medium", "feature": "KHT-07", "title": "A partial return on a credit sale posts no ledger credit, so the due stays at the full amount", "repro": "Sell on credit, return one line, then compare the customer due with the bill. Needs your rule for how a return reduces udhar." }],
+      "defects": [{ "id": "FIN-KHATA-DRIFT-01", "status": "Verified", "severity": "high", "feature": "KHT-07", "title": "Due computed from sales minus payments, not the ledger", "repro": "Post a manual ledger adjustment, then compare the customer due." }, { "id": "FIN-KHATA-RET-01", "status": "Verified", "severity": "medium", "feature": "KHT-07", "title": "A partial return on a credit sale posts no ledger credit, so the due stays at the full amount", "repro": "Sell on credit, return one line, then compare the customer due with the bill. Needs your rule for how a return reduces udhar." }, { "id": "UIA-16", "status": "Open", "severity": "medium", "feature": "KHT-01", "title": "Old udhar bills that belong to no company show on Customers but cannot be collected in Khata (D-21)", "repro": "Demo data: a customer shows Udhar Rs 8,093 on /customers while /khata shows Rs 0." }],
       "blockers": []
     },
     {
@@ -178,7 +179,7 @@
         { "id": "CUS-04", "t": "Loyalty points earn and redeem on bills", "done": true, "ref": "loyalty.test", "be": "done", "ui": "done", "test": "passed", "ev": "Integration test loyalty", "j": "reward" },
         { "id": "CUS-05", "t": "Write requirement checklist", "done": false, "ref": "scope", "be": "none", "ui": "none", "test": "na" }
       ],
-      "defects": [{ "id": "CUS-DEF-01", "status": "Verified", "severity": "medium", "feature": "CUS-03", "title": "Top customers by visits was really sorted by spend", "repro": "Open Top customers and sort by visits." }, { "id": "CUS-DEF-02", "status": "Open", "severity": "low", "feature": "CUS-01", "title": "The Inactive (>90d) tab filters on the inactive flag, not on purchase dates", "repro": "Open Customers, then the Inactive tab." }, { "id": "CUS-DEF-03", "status": "Open", "severity": "medium", "feature": "CUS-04", "title": "On /pos, loyalty redemption is sent only as a discount, so the points may never be deducted (not yet checked)", "repro": "Redeem points on /pos, then check the customer's points balance." }],
+      "defects": [{ "id": "CUS-DEF-01", "status": "Verified", "severity": "medium", "feature": "CUS-03", "title": "Top customers by visits was really sorted by spend", "repro": "Open Top customers and sort by visits." }, { "id": "CUS-DEF-02", "status": "Open", "severity": "low", "feature": "CUS-01", "title": "The Inactive (>90d) tab filters on the inactive flag, not on purchase dates", "repro": "Open Customers, then the Inactive tab." }, { "id": "CUS-DEF-03", "status": "Open", "severity": "medium", "feature": "CUS-04", "title": "On /pos, loyalty redemption is sent only as a discount, so the points may never be deducted (not yet checked)", "repro": "Redeem points on /pos, then check the customer's points balance." }, { "id": "UIA-15", "status": "Fixed", "severity": "medium", "feature": "CUS-01", "title": "The Add Customer button and the active tab were invisible, and the Udhar badge overlapped the phone column", "repro": "Open /customers at 1366x768. Test: customersKhataGroup5Fixes." }],
       "blockers": []
     },
     {
@@ -276,7 +277,7 @@
         { "id": "REP-01", "t": "Sales registers", "done": true, "ref": "529c9f5", "be": "done", "ui": "done", "test": "passed", "j": "measure" },
         { "id": "REP-02", "t": "CSV export safe from formula injection", "done": true, "ref": "SEC-CSV-01", "be": "done", "ui": "done", "test": "passed" }
       ],
-      "defects": [],
+      "defects": [{ "id": "UIA-14", "status": "Fixed", "severity": "medium", "feature": "REP-01", "title": "Reports drew full bars on days with no sales", "repro": "Open /reports for a range that includes a day with no sales. Test: reportsDayCloseGroup6Fixes." }],
       "blockers": []
     },
     {
@@ -359,7 +360,8 @@
       "defects": [
         { "id": "RISK-PERF-03", "status": "Verified", "severity": "high", "feature": "PLT-08", "title": "Prisma singleton not set in production", "repro": "Read src/lib/prisma.ts under NODE_ENV=production." },
         { "id": "HO-02", "status": "Verified", "severity": "low", "feature": "PLT-07", "title": "Full typecheck times out on Windows", "repro": "npx tsc --noEmit in apps/web." },
-        { "id": "HO-03", "status": "Verified", "severity": "low", "feature": "PLT-06", "title": "routes.spec cold-compile timeout and /home has no page", "repro": "npx playwright test e2e/routes.spec.ts on a cold server." }
+        { "id": "HO-03", "status": "Verified", "severity": "low", "feature": "PLT-06", "title": "routes.spec cold-compile timeout and /home has no page", "repro": "npx playwright test e2e/routes.spec.ts on a cold server." },
+        { "id": "UIA-01", "status": "Fixed", "severity": "medium", "feature": "PLT-04", "title": "Two pricing integration tests used fixed 2026 dates and failed from 2027-01-01", "repro": "npm run test:integration on or after 2027-01-01: pricing.test.ts validity-window cases failed." }
       ],
       "blockers": ["BLK-PROD-01", "BLK-GST-01", "BLK-002"]
     },

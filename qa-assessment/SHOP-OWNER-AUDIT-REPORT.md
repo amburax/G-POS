@@ -186,3 +186,26 @@
 ## 10. Tablet Notes
 
 See [TABLET-APP-LATER.md](file:///D:/AMBURAX-CURRENT-WORKING-PROJECTS/G-POS/qa-assessment/TABLET-APP-LATER.md) for all `1280x800` tablet-only observations, hardware requirements, and open owner questions.
+
+---
+
+## 11. Review by Claude (2027-01-02)
+
+Checked all 9 commits against the hard rules: no change to `saleTotals.ts`, `taxSettings.ts`, `nextBillSeq`, the schema or `package.json`; no test deleted or weakened; no whole-file line-ending churn. Two commits added on top:
+
+- **`3845e34`: two audit changes corrected.**
+  - **Item discounts on `/pos`:** the fix in `1eab0df` sent an item discount as part of the one whole-bill discount. The sale spreads that discount over every line by value, so it landed partly on other items, printed the wrong discount per item, and could put the discounted garment in the wrong GST slab. Item discounts are now switched off (`ITEM_DISCOUNTS_ENABLED`) until per-item GST is signed off by the CA. This is decision D-20 and defect UIA-10. The bill discount is unchanged.
+  - **Till auto-pick:** the rule added in `e998399` picked the one till with an open shift, which can be a colleague's shift on another counter. It is reverted to dev's rule: a remembered till, or the store's only till. The "Shift open" badge now sits after the till name, so the button's accessible name stays "<code> <name>". That badge position was what broke `till-interaction` and `offline-checkout` once the auto-pick stopped hiding it.
+- **`460146f`: three tests fixed.**
+  - `pricing.test.ts` now uses dates relative to today (was UIA-01 here).
+  - `customers.spec.ts` now checks the four Khata tiles (UIA-02).
+  - `dukan-v2.spec.ts` now waits for the page to load before typing (UIA-03).
+  - UIA-04 (`till-journey`) was caused by the till auto-pick and passes after the revert.
+
+Checks after the review:
+- typecheck: 0 errors;
+- changed component and unit tests: all passed;
+- `pricing.test.ts`: 52/52;
+- Playwright: `customers`, `dukan-v2`, `pos-terminal`, `offline-checkout`, `till-interaction`, `till-journey` and `till` all passed (12/12 on the final run of the till and offline specs).
+
+The proposals in section 7 are now Owner decisions D-18 to D-21 on the control page.
