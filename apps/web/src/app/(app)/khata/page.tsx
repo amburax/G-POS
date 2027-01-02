@@ -243,14 +243,27 @@ export default async function KhataPage() {
     return <ServiceUnavailableScreen />;
   }
 
+  const legacyUnmappedCount =
+    book.totalDueMinor === 0
+      ? await db.sale
+          .count({
+            where: {
+              tenantId: resolved.context.tenantId,
+              storeId: resolved.context.storeId,
+              companyId: null,
+              customerId: { not: null },
+              status: "COMPLETED",
+            },
+          })
+          .catch(() => 0)
+      : 0;
+
   const ageColours = ["#2563eb", "#f59e0b", "#22c55e", "#f43f5e", "#8b5cf6"];
   const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 
   const quickActions = [
-    { label: "View All Dues", hint: "See complete pending dues", icon: <FileText className="h-5 w-5" />, tone: "bg-primary-subtle text-primary" },
-    { label: "Send Due Reminder", hint: "WhatsApp / SMS / Call", icon: <MessageCircle className="h-5 w-5" />, tone: "bg-success-subtle text-success" },
-    { label: "Create Khata", hint: "Open new khata for customer", icon: <Building2 className="h-5 w-5" />, tone: "bg-warning-subtle text-warning" },
-    { label: "Collect Payment", hint: "Oldest bill first", href: "/khata/collect", icon: <HandCoins className="h-5 w-5" />, tone: "bg-info-subtle text-info" },
+    { label: "Collect Payment", hint: "Settle oldest bill first", href: "/khata/collect", icon: <HandCoins className="h-5 w-5" />, tone: "bg-info-subtle text-info" },
+    { label: "Customer Directory", hint: "View all customer profiles & due badges", href: "/customers", icon: <Users className="h-5 w-5" />, tone: "bg-primary-subtle text-primary" },
   ];
 
   return (
@@ -270,17 +283,19 @@ export default async function KhataPage() {
         <CustomerActions variant="khata" />
       </header>
 
-      <section aria-label="Khata summary" className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      {legacyUnmappedCount > 0 && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          Showing khata scoped to <strong>{store.company.name}</strong>. Earlier bills recorded before legal company mapping are shown on{" "}
+          <Link href="/customers" className="font-semibold underline hover:text-amber-950">
+            Customers
+          </Link>{" "}
+          and require company attribution before collection here.
+        </div>
+      )}
+
+      <section aria-label="Khata summary" className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi
           index={0}
-          tone="sky"
-          icon={<Users className="h-6 w-6" />}
-          label="Total Customers"
-          value={summary.total.toLocaleString("en-IN")}
-          hint={`${summary.active.toLocaleString("en-IN")} active`}
-        />
-        <Kpi
-          index={1}
           tone="teal"
           icon={<IndianRupee className="h-6 w-6" />}
           label="Total Due Amount"
@@ -288,7 +303,7 @@ export default async function KhataPage() {
           hint={`${book.activeKhata} customer${book.activeKhata === 1 ? "" : "s"} owe`}
         />
         <Kpi
-          index={2}
+          index={1}
           tone="blue"
           icon={<WalletCards className="h-6 w-6" />}
           label="Active Khata"
@@ -296,7 +311,7 @@ export default async function KhataPage() {
           hint="Open credit accounts"
         />
         <Kpi
-          index={3}
+          index={2}
           tone="rose"
           icon={<Clock className="h-6 w-6" />}
           label="Overdue Customers"
@@ -304,7 +319,7 @@ export default async function KhataPage() {
           hint={book.overdueCustomers > 0 ? "Exceeded payment terms" : "Zero past terms"}
         />
         <Kpi
-          index={4}
+          index={3}
           tone="violet"
           icon={<CalendarClock className="h-6 w-6" />}
           label="Avg. Days Pending"

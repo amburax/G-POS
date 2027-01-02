@@ -114,10 +114,7 @@ export default async function CustomerProfilePage(props: { params: Promise<{ id:
         className="cust-rise relative mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
         style={{ ["--i" as string]: 1 }}
       >
-        <div aria-hidden="true" className="relative h-20 overflow-hidden bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 sm:h-24">
-          <div className="absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/15 blur-2xl" />
-          <div className="absolute -bottom-20 left-1/3 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
-        </div>
+        <div aria-hidden="true" className="relative h-14 border-b border-slate-200 bg-slate-50" />
         <div className="flex flex-col gap-4 px-5 pb-5 sm:flex-row sm:items-end sm:justify-between sm:px-6">
           <div className="flex min-w-0 items-end gap-4">
             <div className="-mt-8 rounded-full bg-white p-1 shadow-md sm:-mt-10">

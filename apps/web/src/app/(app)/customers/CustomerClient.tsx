@@ -305,34 +305,19 @@ export function CustomerActions({ variant = "crm" }: { variant?: "crm" | "khata"
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // The reference's header actions per screen. Only "Add Customer" has anything behind it;
-  // the rest are drawn as the reference has them, disabled and labelled.
-  const unavailable =
-    variant === "khata"
-      ? [{ label: "Send Reminder", title: "Reminders need the accounting sync (not connected yet)", icon: Send }]
-      : [
-          { label: "Import", title: "Import is not available yet", icon: Upload },
-          { label: "Export", title: "Export is not available yet", icon: Download },
-        ];
-  const trailing =
-    variant === "khata"
-      ? [
-          { label: "Export", title: "Export is not available yet", icon: Download, primary: false },
-          { label: "New Khata", title: "Khata ledgers need the accounting sync (not connected yet)", icon: Plus, primary: true },
-        ]
-      : [];
-
-  const ghost = "inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-border bg-background-card px-4 text-[13px] font-medium text-tertiary";
+  const actionButtons = variant === "crm";
 
   return (
     <div className="flex flex-wrap items-center gap-2.5">
-      {unavailable.map(({ label, title, icon: Icon }) => (
-        <button key={label} type="button" disabled title={title} className={ghost}>
-          <Icon aria-hidden="true" className="h-4 w-4" />
-          {label}
-          <span className="sr-only"> (not available yet)</span>
-        </button>
-      ))}
+      {actionButtons ? (
+        <Link
+          href="/settings/import"
+          className="amb-press inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
+        >
+          <Upload aria-hidden="true" className="h-4 w-4 text-slate-500" />
+          Import / Export
+        </Link>
+      ) : null}
       <button
         ref={openerRef}
         type="button"
@@ -342,26 +327,21 @@ export function CustomerActions({ variant = "crm" }: { variant?: "crm" | "khata"
         }}
         className={
           variant === "khata"
-            ? "amb-press inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-background-card px-4 text-[13px] font-medium text-brand transition-colors hover:border-brand-hover hover:bg-brand-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
-            : "amb-press inline-flex h-10 items-center gap-2 rounded-lg bg-brand px-5 text-[13px] font-semibold text-background-card shadow-sm shadow-brand/20 transition-colors hover:bg-brand-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
+            ? "amb-press inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-[13px] font-semibold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
+            : "amb-press inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
         }
       >
         <Plus aria-hidden="true" className="h-4 w-4" />
         Add Customer
       </button>
-      {trailing.map(({ label, title, icon: Icon, primary }) => (
-        <button
-          key={label}
-          type="button"
-          disabled
-          title={title}
-          className={primary ? "inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg bg-brand/40 px-5 text-[13px] font-semibold text-background-card" : ghost}
+      {variant === "khata" && (
+        <Link
+          href="/khata/collect"
+          className="amb-press inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
         >
-          <Icon aria-hidden="true" className="h-4 w-4" />
-          {label}
-          <span className="sr-only"> (not available yet)</span>
-        </button>
-      ))}
+          Collect Payment
+        </Link>
+      )}
 
       <CustomerCreateDialog key={openCount} open={open} onClose={close} onCreated={setToast} />
 
@@ -500,7 +480,7 @@ export function CustomerToolbar({
               aria-current={t.selected ? "page" : undefined}
               className={`relative flex h-11 shrink-0 items-center whitespace-nowrap px-3 text-[13px] ${
                 t.selected
-                  ? "font-semibold text-brand after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-brand"
+                  ? "font-semibold text-sky-700 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary"
                   : "text-secondary hover:text-primary"
               }`}
             >
@@ -575,16 +555,6 @@ export function CustomerToolbar({
             </button>
           )}
         </form>
-
-        <button
-          type="button"
-          disabled
-          title="More filters are not available yet"
-          className="hidden h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-border bg-background-card px-4 text-[13px] font-medium text-tertiary lg:inline-flex"
-        >
-          <Filter aria-hidden="true" className="h-4 w-4" />
-          More Filters
-        </button>
       </div>
     </div>
   );

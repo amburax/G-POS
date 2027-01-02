@@ -180,19 +180,18 @@ export default async function CustomersPage({
       </header>
 
       {/* -------------------------------------------------------------- KPIs */}
-      <section aria-label="Customer base" className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section aria-label="Customer base" className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi
           index={0}
           tone="sky"
           icon={<Users className="h-6 w-6" />}
           label="Total Customers"
           value={summary.total.toLocaleString("en-IN")}
-          hint={<span className="text-success">+{summary.newThisMonth.toLocaleString("en-IN")} this month</span>}
+          hint={<span className="text-success">{summary.active.toLocaleString("en-IN")} active · +{summary.newThisMonth.toLocaleString("en-IN")} this month</span>}
         />
-        <Kpi index={1} tone="violet" icon={<UserCheck className="h-6 w-6" />} label="Active Customers" value={summary.active.toLocaleString("en-IN")} hint={`${pct(summary.active)}% of total`} />
-        <Kpi index={2} tone="emerald" icon={<Repeat2 className="h-6 w-6" />} label="Repeat Customers" value={summary.repeat.toLocaleString("en-IN")} hint={`${pct(summary.repeat)}% of total`} />
+        <Kpi index={1} tone="emerald" icon={<Repeat2 className="h-6 w-6" />} label="Repeat Customers" value={summary.repeat.toLocaleString("en-IN")} hint={`${pct(summary.repeat)}% of total`} />
         <Kpi
-          index={3}
+          index={2}
           tone="teal"
           icon={<IndianRupee className="h-6 w-6" />}
           label="Sales from Customers"
@@ -200,7 +199,7 @@ export default async function CustomersPage({
           hint="Bills with a customer attached"
         />
         <Kpi
-          index={4}
+          index={3}
           tone="amber"
           icon={<Star className="h-6 w-6" />}
           label="Avg. Order Value"
@@ -253,16 +252,16 @@ export default async function CustomersPage({
                     <caption className="sr-only">Customers</caption>
                     <thead>
                       <tr className="text-left text-[11px] font-semibold text-secondary">
-                        <th scope="col" className="sticky top-0 z-10 w-9 rounded-l-md bg-background-subtle px-3 py-2.5">#</th>
+                        <th scope="col" className="sticky top-0 z-10 w-7 rounded-l-md bg-background-subtle px-2 py-2.5">#</th>
                         <th scope="col" className="sticky top-0 z-10 bg-background-subtle px-2 py-2.5">Customer</th>
-                        <th scope="col" className="sticky top-0 z-10 hidden w-[118px] bg-background-subtle px-2 py-2.5 lg:table-cell">Phone</th>
+                        <th scope="col" className="sticky top-0 z-10 hidden w-[98px] bg-background-subtle px-2 py-2.5 lg:table-cell">Phone</th>
                         <th scope="col" className="sticky top-0 z-10 hidden w-[150px] bg-background-subtle px-2 py-2.5 min-[1700px]:table-cell">Email</th>
-                        <th scope="col" className="sticky top-0 z-10 w-[86px] bg-background-subtle px-2 py-2.5">Segment</th>
-                        <th scope="col" className="sticky top-0 z-10 hidden w-[72px] bg-background-subtle px-2 py-2.5 text-center lg:table-cell">Purchases</th>
-                        <th scope="col" className="sticky top-0 z-10 w-[88px] bg-background-subtle px-2 py-2.5 text-right">Total Spend</th>
-                        <th scope="col" className="sticky top-0 z-10 hidden w-[92px] bg-background-subtle px-2 py-2.5 lg:table-cell">Last Purchase</th>
-                        <th scope="col" className="sticky top-0 z-10 w-[70px] bg-background-subtle px-2 py-2.5">Status</th>
-                        <th scope="col" className="sticky top-0 z-10 w-[52px] rounded-r-md bg-background-subtle px-2 py-2.5">Action</th>
+                        <th scope="col" className="sticky top-0 z-10 w-[64px] bg-background-subtle px-2 py-2.5">Segment</th>
+                        <th scope="col" className="sticky top-0 z-10 hidden w-[58px] bg-background-subtle px-1.5 py-2.5 text-center lg:table-cell">Purchases</th>
+                        <th scope="col" className="sticky top-0 z-10 w-[74px] bg-background-subtle px-2 py-2.5 text-right">Total Spend</th>
+                        <th scope="col" className="sticky top-0 z-10 hidden w-[84px] bg-background-subtle px-2 py-2.5 lg:table-cell">Last Purchase</th>
+                        <th scope="col" className="sticky top-0 z-10 w-[58px] bg-background-subtle px-1.5 py-2.5">Status</th>
+                        <th scope="col" className="sticky top-0 z-10 w-[50px] rounded-r-md bg-background-subtle px-2 py-2.5">Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -275,22 +274,22 @@ export default async function CustomersPage({
                             className={`cust-row cust-rise border-b border-border ${isSelected ? "bg-primary-subtle/70" : "hover:bg-background-subtle"}`}
                             style={{ ["--i" as string]: i }}
                           >
-                            <td className="px-3 py-2 text-secondary">{first + i}</td>
+                            <td className="px-2 py-2 text-secondary">{first + i}</td>
                             <td className="px-2 py-2">
                               <div className="flex min-w-0 items-center gap-2">
                                 <CustomerAvatar id={customer.id} name={customer.name} size="xs" />
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <p className="truncate font-medium text-primary">{customer.name}</p>
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate font-medium text-primary">{customer.name}</p>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                                    <span className={`inline-block rounded px-1.5 py-0.2 text-[9px] font-bold border ${spendTier(customer.totalSpentMinor).className}`}>
+                                      {spendTier(customer.totalSpentMinor).label}
+                                    </span>
                                     {(customer.dueMinor ?? 0) > 0 && (
-                                      <span className="shrink-0 rounded bg-amber-100 px-1.5 py-px text-[9.5px] font-bold text-amber-800" title={`Khata Due: ${formatMinor(customer.dueMinor!)}`}>
+                                      <span className="inline-block max-w-full truncate rounded bg-amber-100 px-1.5 py-px text-[9.5px] font-bold text-amber-800" title={`Total unpaid across bills: ${formatMinor(customer.dueMinor!)}`}>
                                         Udhar {formatMinor(customer.dueMinor!)}
                                       </span>
                                     )}
                                   </div>
-                                  <span className={`inline-block rounded px-1.5 py-0.2 text-[9px] font-bold border ${spendTier(customer.totalSpentMinor).className}`}>
-                                    {spendTier(customer.totalSpentMinor).label}
-                                  </span>
                                 </div>
                               </div>
                             </td>
@@ -493,7 +492,7 @@ export default async function CustomersPage({
                     {t.name}
                   </Link>
                   <span className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-                    <span className="sales-meter block h-full rounded-full bg-primary-subtle0" style={{ width: `${Math.max((t.spentMinor / topMax) * 100, 4)}%` }} />
+                    <span className="sales-meter block h-full rounded-full bg-primary" style={{ width: `${Math.max((t.spentMinor / topMax) * 100, 4)}%` }} />
                   </span>
                   <span className="text-right font-medium tabular-nums text-primary">{formatMinor(t.spentMinor).replace(/\.00$/, "")}</span>
                 </li>
