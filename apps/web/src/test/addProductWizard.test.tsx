@@ -104,6 +104,19 @@ describe("AddProductWizard", () => {
     expect(container.textContent).toContain("Product Essentials");
   });
 
+  it("defaults unit of measure to Pieces (PCS) ahead of Meter/Box", async () => {
+    await render(
+      baseProps({
+        uoms: [
+          { id: "uom-mtr", name: "Meter", code: "MTR" },
+          { id: "uom-pcs", name: "Pieces", code: "PCS" },
+        ],
+      }),
+    );
+    const select = container.querySelector("select") as HTMLSelectElement;
+    expect(select.value).toBe("uom-pcs");
+  });
+
   describe("bug 7: a refused save", () => {
     for (const [status, message] of [
       [400, "Base unit of measure is required."],

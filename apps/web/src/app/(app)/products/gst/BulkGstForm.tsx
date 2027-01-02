@@ -120,7 +120,11 @@ export function BulkGstForm({ rows }: { rows: Row[] }) {
           aria-busy={pending}
           className={`${buttonClass("primary")} amb-press w-full justify-center`}
         >
-          {pending ? "Saving…" : `Apply to ${picked.size.toLocaleString("en-IN")}`}
+          {pending
+            ? "Saving…"
+            : picked.size === 0
+              ? "Select products first"
+              : `Apply to ${picked.size.toLocaleString("en-IN")} selected`}
         </button>
         <p className="text-xs text-slate-500">Which products are exempt or nil-rated is for you or your CA to decide.</p>
       </aside>

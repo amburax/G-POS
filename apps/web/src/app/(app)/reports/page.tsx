@@ -67,8 +67,8 @@ function Breakdown(props: {
               <div className="mt-1 flex items-center gap-3">
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
                   <div
-                    className="amb-line-in h-full origin-left rounded-full bg-primary"
-                    style={{ transform: `scaleX(${props.total > 0 ? r.amountMinor / props.total : 0})` }}
+                    className="h-full rounded-full bg-primary transition-[width]"
+                    style={{ width: `${props.total > 0 ? Math.min(100, (r.amountMinor / props.total) * 100).toFixed(2) : 0}%` }}
                   />
                 </div>
                 <span className="w-28 shrink-0 text-right text-xs tabular-nums text-slate-500">
@@ -247,8 +247,8 @@ export default async function ReportsPage({
                   <Td className="w-1/3">
                     <div className="h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
                       <div
-                        className="amb-line-in h-full origin-left rounded-full bg-primary"
-                        style={{ transform: `scaleX(${maxDaily > 0 ? d.netSalesMinor / maxDaily : 0})` }}
+                        className="h-full rounded-full bg-primary transition-[width]"
+                        style={{ width: `${maxDaily > 0 ? Math.min(100, (d.netSalesMinor / maxDaily) * 100).toFixed(2) : 0}%` }}
                       />
                     </div>
                   </Td>

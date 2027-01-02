@@ -76,4 +76,11 @@ describe("InventoryTabs", () => {
     expect(screen.getByRole("link", { name: "Transfers" }).getAttribute("href")).toBe("/inventory/transfers");
     expect(screen.queryByText("Expiring / Aging")).toBeNull();
   });
+
+  test("wraps tab strip cleanly instead of clipping trailing tabs behind overflow-x-auto", () => {
+    const { container } = render(<InventoryTabs />);
+    const strip = container.firstElementChild as HTMLElement;
+    expect(strip.className).toContain("flex-wrap");
+    expect(strip.className).not.toContain("overflow-x-auto");
+  });
 });

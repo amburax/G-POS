@@ -102,7 +102,7 @@ export function ReceiveStockForm({ storeId }: { storeId: string }) {
                 />
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Must be a positive integer matching the base unit.
+                Enter whole units received (matching the item&apos;s unit, e.g. pieces or meters).
               </p>
             </div>
 

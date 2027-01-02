@@ -92,7 +92,19 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
 
       {data.registers.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white">
-          <EmptyState icon={<CalendarCheck className="h-5 w-5" />} title="No shifts" description="No till was opened in this store on this day." />
+          <EmptyState
+            icon={<CalendarCheck className="h-5 w-5" />}
+            title="No shifts opened on this day"
+            description="Shifts opened on an earlier day stay open under Open & Close Cash until closed."
+            action={
+              <Link
+                href="/cash"
+                className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                View open cash shifts
+              </Link>
+            }
+          />
         </div>
       ) : (
         <DataTable caption="Shifts this day">
@@ -157,7 +169,7 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
         </DataTable>
       )}
       <p className="mt-4 text-xs text-slate-500">
-        Differences add every method. Cash refunds aren&apos;t tied to a till, so they show on each shift&apos;s page, not here.
+        Differences compare counted amounts against expected takings across all payment methods. Open each shift&apos;s detail page for itemized cash refunds and float movements.
       </p>
     </div>
   );

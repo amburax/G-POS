@@ -13,9 +13,8 @@ import Link from "next/link";
 
 export type InventoryTab = "variants" | "categories" | "brands";
 
-const ACTIVE = "border-b-2 border-primary px-3 py-2 text-[11px] font-semibold text-primary whitespace-nowrap";
-const LINK = "border-b-2 border-transparent px-3 py-2 text-[11px] font-semibold text-secondary hover:text-primary transition-colors whitespace-nowrap";
-const DISABLED = "border-b-2 border-transparent px-3 py-2 text-[11px] font-semibold text-tertiary whitespace-nowrap cursor-not-allowed";
+const ACTIVE = "border-b-2 border-primary px-2.5 py-1.5 text-[11px] font-semibold text-primary whitespace-nowrap";
+const LINK = "border-b-2 border-transparent px-2.5 py-1.5 text-[11px] font-semibold text-secondary hover:text-primary transition-colors whitespace-nowrap";
 
 function TabLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
   return (
@@ -37,7 +36,7 @@ export function InventoryTabs({ status, tab, path }: { status?: string; tab?: In
   const overviewActive = !onSubScreen && !tab && !lowStockActive;
 
   return (
-    <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide">
+    <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
       {overviewActive ? (
         <div className={ACTIVE} aria-current="page">
           Stock Overview

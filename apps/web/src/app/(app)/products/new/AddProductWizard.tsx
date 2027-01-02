@@ -108,12 +108,18 @@ export function AddProductWizard({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Prefer Pieces/Nos over Meter/Box so garment items default cleanly to unit count.
+  const defaultUomId =
+    uoms.find((u) => /^(pcs|nos|pc|piece|pieces|unit)$/i.test(u.code) || /\b(pieces?|nos)\b/i.test(u.name))?.id ??
+    uoms[0]?.id ??
+    "";
+
   // Automatic Offline & Refresh Draft Persistence
   const [wizardDraft, setWizardDraft, resetWizardDraft, hasRestoredDraft] = useFormDraft("gpos_product_wizard_draft", {
     name: "",
     category: "",
     brand: "",
-    baseUomId: uoms[0]?.id || "",
+    baseUomId: defaultUomId,
     imageUrl: "",
     gstApplicable: gstRegistered,
     // No default: one code (e.g. 61091000, knitted T-shirts) is wrong for most garments, and a
