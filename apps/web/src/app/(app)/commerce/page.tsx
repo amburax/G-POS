@@ -10,7 +10,7 @@ import { PageHeader } from "../_components/ui";
 import { CommerceClient } from "./CommerceClient";
 
 export const metadata = {
-  title: "Commerce & Marketplace Engine — AMBURAX POS",
+  title: "Flipkart Seller — AMBURAX POS",
 };
 
 /**
@@ -125,8 +125,8 @@ export default async function CommercePage() {
   return (
     <div className="w-full min-w-0 p-4 sm:p-6 lg:p-8">
       <PageHeader
-        title="Marketplace & Commerce"
-        subtitle="Manage Flipkart seller integration, catalog FSN mappings, stock allocation buffers, and inbound marketplace orders."
+        title="Flipkart Seller"
+        subtitle="Connect your Flipkart seller account, link products, and sync stock and orders."
         breadcrumb={[
           { label: "Dashboard", href: "/dashboard" },
           { label: "Commerce", href: "/commerce" },

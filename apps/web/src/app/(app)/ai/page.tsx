@@ -41,8 +41,8 @@ export default async function AiPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6 lg:p-8">
       <PageHeader
-        title="AI Command Center"
-        subtitle={`Grounded business intelligence, morning briefings, and policy-guarded action drafts for ${ctx.storeName}.`}
+        title="Shop Assistant (AI)"
+        subtitle={`Daily sales, stock alerts, and suggested actions for ${ctx.storeName}.`}
       />
       <AiCommandCenterClient initialFacts={facts} hasAiKey={hasAnyKey} />
     </div>

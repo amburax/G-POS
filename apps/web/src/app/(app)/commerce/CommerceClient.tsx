@@ -389,13 +389,13 @@ export function CommerceClient(props: {
                   <span className="size-1.5 rounded-full bg-sky-400 animate-pulse" />
                   Flipkart Direct Seller API
                 </span>
-                <span className="text-xs text-slate-400">Phase 6 & 8 Production</span>
+                <span className="text-xs text-slate-400">Live sync</span>
               </div>
               <h2 className="mt-1 text-xl font-bold tracking-tight text-white sm:text-2xl">
-                {currentChannel ? currentChannel.channel.name : "Flipkart Marketplace Central"}
+                {currentChannel ? currentChannel.channel.name : "Flipkart Seller"}
               </h2>
               <p className="mt-0.5 text-xs text-slate-300">
-                Live automated stock allocation, price parity & bidirectional order intake.
+                Keep your Flipkart listings, stock counts, and orders updated with your shop.
               </p>
             </div>
           </div>
@@ -523,7 +523,7 @@ export function CommerceClient(props: {
               <span className="text-xs font-medium text-slate-400">Variants</span>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              Synced with Flipkart FSN catalog
+              Linked to Flipkart catalog
             </p>
           </div>
         </div>
@@ -567,11 +567,11 @@ export function CommerceClient(props: {
                 {props.recentMarketplaceOrders.length}
               </span>
               <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-md">
-                100% Ingested
+                Synced
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              Direct to POS canonical order ledger
+              Saved into your shop orders
             </p>
           </div>
         </div>
@@ -589,7 +589,7 @@ export function CommerceClient(props: {
             }`}
           >
             <Zap className="size-3.5" />
-            <span>Overview & Hub</span>
+            <span>Overview</span>
           </button>
           <button
             onClick={() => {
@@ -603,7 +603,7 @@ export function CommerceClient(props: {
             }`}
           >
             <Tag className="size-3.5" />
-            <span>Listings & FSN Mappings</span>
+            <span>Mapped Products</span>
             <span className="ml-1 rounded-full bg-slate-200/80 px-1.5 py-0.2 text-[10px] text-slate-700">
               {listings.length}
             </span>
@@ -617,7 +617,7 @@ export function CommerceClient(props: {
             }`}
           >
             <ShoppingBag className="size-3.5" />
-            <span>Marketplace Orders</span>
+            <span>Flipkart Orders</span>
             <span className="ml-1 rounded-full bg-slate-200/80 px-1.5 py-0.2 text-[10px] text-slate-700">
               {props.recentMarketplaceOrders.length}
             </span>
@@ -634,7 +634,7 @@ export function CommerceClient(props: {
             }`}
           >
             <Clock className="size-3.5" />
-            <span>Sync Audit Logs</span>
+            <span>Sync History</span>
           </button>
         </div>
 
@@ -664,10 +664,10 @@ export function CommerceClient(props: {
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Flipkart Marketplace Orchestration Hub
+                    Flipkart Store Connection
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Direct integration mapping POS catalog entities to Flipkart FSN identifiers.
+                    Link your shop items to Flipkart listings so stock and orders stay in sync.
                   </p>
                 </div>
                 <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
@@ -706,8 +706,8 @@ export function CommerceClient(props: {
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
                   <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Security</span>
-                  <span className="font-semibold text-emerald-700 mt-0.5 block flex items-center gap-1">
-                    <ShieldCheck className="size-3.5" /> AES-256-GCM
+                  <span className="font-semibold text-emerald-700 mt-0.5 block flex items-center gap-1" title="API credentials are stored encrypted">
+                    <ShieldCheck className="size-3.5" /> Encrypted
                   </span>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
@@ -723,16 +723,16 @@ export function CommerceClient(props: {
               {/* Modern 3-Step Flow Visual */}
               <div className="mt-6 space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Data Pipeline Workflow
+                  How Flipkart sync works
                 </h4>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="rounded-xl border border-slate-200/70 bg-gradient-to-b from-white to-slate-50/50 p-4 transition-all hover:border-slate-300 hover:shadow-xs">
                     <div className="flex size-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600 mb-3">
                       <Layers className="size-4" />
                     </div>
-                    <div className="text-xs font-bold text-slate-900">1. Variant to FSN Mapping</div>
+                    <div className="text-xs font-bold text-slate-900">1. Link Products</div>
                     <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
-                      Every Amburax variant is bound to a Flipkart FSN and unique Seller SKU.
+                      Match each product size and colour to its Flipkart listing ID (FSN) and seller SKU.
                     </p>
                   </div>
 
@@ -740,9 +740,9 @@ export function CommerceClient(props: {
                     <div className="flex size-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600 mb-3">
                       <Sliders className="size-4" />
                     </div>
-                    <div className="text-xs font-bold text-slate-900">2. Allocation & Buffer</div>
+                    <div className="text-xs font-bold text-slate-900">2. Set Stock Buffer</div>
                     <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
-                      Physical stock minus safety buffer is automatically calculated and pushed.
+                      Shop stock minus your safety reserve is sent to Flipkart automatically.
                     </p>
                   </div>
 
@@ -750,9 +750,9 @@ export function CommerceClient(props: {
                     <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 mb-3">
                       <ShoppingBag className="size-4" />
                     </div>
-                    <div className="text-xs font-bold text-slate-900">3. Inbound Ingestion</div>
+                    <div className="text-xs font-bold text-slate-900">3. Receive Orders</div>
                     <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
-                      Marketplace orders stream into canonical POS order queues without duplicate sequences.
+                      Online orders come straight into your shop order list without double-counting.
                     </p>
                   </div>
                 </div>
@@ -1297,7 +1297,7 @@ export function CommerceClient(props: {
                 <div className="flex size-8 items-center justify-center rounded-lg bg-blue-50 text-primary">
                   <Tag className="size-4" />
                 </div>
-                <h3 className="text-base font-bold text-slate-900">Map Variant to Flipkart FSN</h3>
+                <h3 className="text-base font-bold text-slate-900">Link Product to Flipkart</h3>
               </div>
               <button
                 onClick={() => setShowMapModal(false)}
@@ -1308,7 +1308,7 @@ export function CommerceClient(props: {
             </div>
 
             <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-              Link an internal POS catalog product variant to a Flipkart FSN and configure channel allocation.
+              Match a shop product size or colour to its Flipkart listing ID (FSN) and choose how many units to offer online.
             </p>
 
             <form onSubmit={handleMapListing} className="mt-4 space-y-3.5 text-xs">

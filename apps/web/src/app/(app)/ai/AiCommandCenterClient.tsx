@@ -76,13 +76,13 @@ export function AiCommandCenterClient({ initialFacts, hasAiKey }: Props) {
               <span className="flex size-8 items-center justify-center rounded-lg bg-violet-600 text-white shadow-sm">
                 <BrainCircuit className="h-5 w-5" />
               </span>
-              <h2 className="text-lg font-bold text-slate-900">Store Executive Copilot</h2>
+              <h2 className="text-lg font-bold text-slate-900">Daily Shop Briefing</h2>
               <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-800">
-                Phase 12 Grounded AI
+                Store Data Only
               </span>
             </div>
             <p className="mt-1.5 text-sm text-slate-600">
-              Zero hallucinations. The AI analyzes today&apos;s real register takings, critical stock levels, and customer credit dues to draft high-impact actions for owner approval.
+              Reviews today&apos;s sales, low-stock items, and pending khata dues to suggest actions for your approval.
             </p>
           </div>
 
@@ -117,7 +117,7 @@ export function AiCommandCenterClient({ initialFacts, hasAiKey }: Props) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Today&apos;s Velocity</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Today&apos;s Sales</span>
             <span className="rounded-lg bg-sky-50 p-2 text-sky-600">
               <TrendingUp className="h-4 w-4" />
             </span>
@@ -132,7 +132,7 @@ export function AiCommandCenterClient({ initialFacts, hasAiKey }: Props) {
 
         <Card className="p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Stock Risks</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Low &amp; Out of Stock</span>
             <span className="rounded-lg bg-amber-50 p-2 text-amber-600">
               <Package className="h-4 w-4" />
             </span>
@@ -147,7 +147,7 @@ export function AiCommandCenterClient({ initialFacts, hasAiKey }: Props) {
 
         <Card className="p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Khata Receivables</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Customer Dues (Khata)</span>
             <span className="rounded-lg bg-rose-50 p-2 text-rose-600">
               <FileText className="h-4 w-4" />
             </span>
@@ -162,7 +162,7 @@ export function AiCommandCenterClient({ initialFacts, hasAiKey }: Props) {
 
         <Card className="p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Trading Context</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Store &amp; Date</span>
             <span className="rounded-lg bg-emerald-50 p-2 text-emerald-600">
               <ShoppingCart className="h-4 w-4" />
             </span>
@@ -198,8 +198,8 @@ export function AiCommandCenterClient({ initialFacts, hasAiKey }: Props) {
           {/* Action Approvals (L3 Guarded) */}
           <Card>
             <CardHeader
-              title="Guarded Action Queue (L3 Owner Approvals)"
-              subtitle="High-impact actions prepared by AI. Nothing is dispatched without explicit owner confirmation."
+              title="Suggested Actions (Owner Approval Needed)"
+              subtitle="Actions prepared from your store data. Nothing is sent or changed until you approve it."
             />
             <div className="divide-y divide-slate-100">
               {brief.suggestedActions.map((act) => {

@@ -10,7 +10,6 @@ import { formatMinor } from "@/server/sales/saleTotals";
 import { PageHeader } from "../../_components/ui";
 import {
   TrendingUp,
-  DollarSign,
   Users,
   ShoppingBag,
   Clock,
@@ -24,7 +23,7 @@ import {
 } from "lucide-react";
 
 export const metadata = {
-  title: "Executive Mobile Command Center — AMBURAX POS",
+  title: "Live Store Snapshot — AMBURAX POS",
 };
 
 export default async function ExecutiveMobileCenterPage() {
@@ -103,7 +102,7 @@ export default async function ExecutiveMobileCenterPage() {
             <Smartphone className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="text-base font-black tracking-tight text-slate-950">Executive Command</h1>
+            <h1 className="text-base font-black tracking-tight text-slate-950">Live Store Snapshot</h1>
             <p className="text-[11px] font-medium text-slate-500">{ctx.storeName} · Live</p>
           </div>
         </div>
@@ -166,7 +165,7 @@ export default async function ExecutiveMobileCenterPage() {
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Flame className="h-4 w-4 text-orange-500" /> Velocity Leaders Today
+            <Flame className="h-4 w-4 text-orange-500" /> Top Selling Today
           </h2>
           <Link href="/inventory" className="text-xs font-semibold text-sky-700 hover:underline">
             Stock
@@ -193,7 +192,7 @@ export default async function ExecutiveMobileCenterPage() {
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Clock className="h-4 w-4 text-slate-400" /> Real-Time Inward Bills
+            <Clock className="h-4 w-4 text-slate-400" /> Recent Bills
           </h2>
           <Link href="/sales" className="text-xs font-semibold text-sky-700 hover:underline">
             All Bills
@@ -205,7 +204,7 @@ export default async function ExecutiveMobileCenterPage() {
             <div key={s.id} className="flex items-center justify-between py-2.5 text-xs">
               <div>
                 <p className="font-mono font-bold text-slate-900">{s.billNumber}</p>
-                <p className="text-[11px] text-slate-500">{s.customer?.name || "Walk-in Guest"}</p>
+                <p className="text-[11px] text-slate-500">{s.customer?.name || "Walk-in Customer"}</p>
               </div>
               <div className="text-right">
                 <span className="font-mono font-bold text-slate-900">{formatMinor(s.totalMinor)}</span>

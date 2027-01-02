@@ -227,7 +227,7 @@ const capabilities = [
  */
 const SalesTrendCard = () => (
   <div
-    className="absolute right-6 top-6 z-10 w-48 rounded-2xl bg-white p-4 shadow-xl"
+    className="w-full rounded-2xl bg-white p-3.5 shadow-xl"
     style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.12)" }}
   >
     <p className="text-xs font-medium text-slate-500">Sales Trends</p>
@@ -255,8 +255,8 @@ const SalesTrendCard = () => (
  */
 const MultiChannelCard = () => (
   <div
-    className="absolute right-12 top-52 z-10 rounded-2xl bg-white p-3 shadow-xl"
-    style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.12)", minWidth: 180 }}
+    className="w-full rounded-2xl bg-white p-3 shadow-xl"
+    style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.12)" }}
   >
     <p className="mb-2 text-xs font-semibold text-slate-700">Multi-Channel</p>
     <div className="flex items-center gap-2">
@@ -323,8 +323,8 @@ const MultiChannelCard = () => (
  */
 const OnePlatformCard = () => (
   <div
-    className="absolute bottom-44 left-2 z-10 rounded-2xl bg-white p-3 shadow-xl"
-    style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.12)", minWidth: 160, maxWidth: 172 }}
+    className="w-full rounded-2xl bg-white p-3 shadow-xl"
+    style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.12)" }}
   >
     <p className="text-xs font-medium text-slate-500">One Platform</p>
     {/*
@@ -349,7 +349,7 @@ const OnePlatformCard = () => (
 
 const AIInsightsCard = () => (
   <div
-    className="absolute bottom-16 right-4 z-10 flex items-center gap-3 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 shadow-lg"
+    className="flex w-full items-center gap-2.5 rounded-2xl border border-blue-100 bg-blue-50 px-3.5 py-2.5 shadow-lg"
     style={{ boxShadow: "0 8px 24px rgba(59,130,246,0.15)" }}
   >
     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-500">
@@ -383,7 +383,7 @@ const AIInsightsCard = () => (
 export function MarketingPanel() {
   return (
     <div
-      className="relative hidden flex-1 flex-col justify-between overflow-hidden px-10 py-10 lg:flex"
+      className="relative hidden flex-1 items-center justify-between gap-5 overflow-hidden px-7 py-6 lg:flex xl:px-10 xl:py-8"
       style={{ background: "linear-gradient(145deg, #f0f6ff 0%, #f8faff 60%, #eef4ff 100%)" }}
     >
       {/* Decorative wash behind the content. Non-interactive by construction. */}
@@ -399,8 +399,8 @@ export function MarketingPanel() {
         aria-hidden="true"
       />
 
-      <div className="max-w-xl">
-        <h1 className="amb-fade-in mb-4 text-4xl font-extrabold leading-tight text-slate-900 xl:text-5xl">
+      <div className="relative z-10 min-w-0 flex-1 max-w-[440px] xl:max-w-[490px]">
+        <h1 className="amb-fade-in mb-3 text-3xl font-extrabold leading-tight text-slate-900 xl:text-4xl">
           Run Your Business
           <br />
           Smarter, <span className="text-blue-600">Every Day</span>
@@ -411,26 +411,26 @@ export function MarketingPanel() {
           till with extras. The header says Business Operating Platform; this now says the same
           thing, and names the four models the tenant model actually serves.
         */}
-        <p className="mb-8 max-w-md text-base leading-relaxed text-slate-600">
+        <p className="mb-5 max-w-md text-sm leading-relaxed text-slate-600 xl:text-base">
           A modern, all-in-one business operating platform for retail, B2B, manufacturing and
           commerce. Manage sales, inventory, customers and growth — effortlessly.
         </p>
 
-        <div className="mb-8 grid grid-cols-2 gap-3">
+        <div className="mb-5 grid grid-cols-2 gap-2.5">
           {features.map((f) => (
             <div
               key={f.title}
-              className="flex items-center gap-3 rounded-xl border border-slate-100 bg-white p-3 shadow-sm"
+              className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-white p-2.5 shadow-sm"
             >
               <div
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
                 style={{ background: f.bg }}
               >
                 {f.icon}
               </div>
-              <div>
-                <p className="text-sm font-semibold leading-tight text-slate-800">{f.title}</p>
-                <p className="mt-0.5 text-xs text-slate-600">{f.desc}</p>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold leading-tight text-slate-800 xl:text-sm">{f.title}</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-slate-600 xl:text-xs">{f.desc}</p>
               </div>
             </div>
           ))}
@@ -442,11 +442,11 @@ export function MarketingPanel() {
           would otherwise run past the column. Wrapping is the safety net; the type size is what
           keeps it on one line at every width the responsive suite checks.
         */}
-        <div className="mb-6 flex flex-wrap items-center gap-x-10 gap-y-4">
+        <div className="mb-4 flex flex-wrap items-center gap-x-8 gap-y-3">
           {capabilities.map((c) => (
             <div key={c.label}>
-              <p className="text-xl font-extrabold text-slate-800">{c.val}</p>
-              <p className="text-sm text-slate-600">{c.label}</p>
+              <p className="text-lg font-extrabold text-slate-800 xl:text-xl">{c.val}</p>
+              <p className="text-xs text-slate-600 xl:text-sm">{c.label}</p>
             </div>
           ))}
         </div>
@@ -458,18 +458,17 @@ export function MarketingPanel() {
         */}
         {/* The product line, kept as a closing statement rather than a pill above the headline. */}
         <p className="text-sm font-semibold text-blue-700">All Businesses. One Platform.</p>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-0.5 text-xs text-slate-600 xl:text-sm">
           More Sales. Happier Customers. A Smarter Tomorrow.
         </p>
       </div>
 
       {/*
-        The floating cards. `pointer-events-none` on the container is load-bearing rather than
-        tidy: these are absolutely positioned over the panel and would otherwise sit between the
-        cursor and anything beneath them. Nothing in here is interactive, so nothing is lost.
+        Decorative capability cards sit in a dedicated right column so they never collide with
+        the feature cards or controls at laptop heights (1280x720 / 1366x768).
       */}
       <div
-        className="pointer-events-none absolute bottom-0 right-0 top-16 w-80 select-none xl:w-96"
+        className="pointer-events-none relative z-10 flex w-44 shrink-0 select-none flex-col items-stretch gap-3 xl:w-48"
         aria-hidden="true"
       >
         <SalesTrendCard />
