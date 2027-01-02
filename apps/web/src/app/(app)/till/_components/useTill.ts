@@ -169,10 +169,8 @@ export function useTill(currentUserId: string, gstRegistered: boolean, slipConte
       // for it; otherwise the operator picks, because guessing which till they are standing at
       // is exactly the guess that puts sales on the wrong terminal.
       const remembered = stored ? usable.find((device) => device.id === stored) : undefined;
-      const withOpenShift = usable.filter((device) => Boolean(device.activeSessionId));
-      const chosen =
-        remembered ??
-        (usable.length === 1 ? usable[0] : withOpenShift.length === 1 ? withOpenShift[0] : undefined);
+      // An open shift on another till is not a reason to pick it: it may be a colleague's shift.
+      const chosen = remembered ?? (usable.length === 1 ? usable[0] : undefined);
       if (chosen) setSelectedDeviceId(chosen.id);
     })();
     return () => controller.abort();

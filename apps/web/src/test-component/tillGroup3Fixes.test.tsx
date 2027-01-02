@@ -104,8 +104,8 @@ describe("Till, offline dialog & terminals Group 3 fixes", () => {
     expect(screen.getByText(/Inactive & expired terminals \(4\)/i)).toBeTruthy();
   });
 
-  it("useTill auto-resumes single active terminal carrying an open shift when localStorage is empty", async () => {
-    stubApi([
+  it("useTill does not guess between two tills when one carries an open shift (it may be a colleague's)", async () => {
+    const stub = stubApi([
       {
         path: "/api/v1/pos/devices",
         replies: [
@@ -141,7 +141,9 @@ describe("Till, offline dialog & terminals Group 3 fixes", () => {
     }
 
     render(<Harness />);
-    await waitFor(() => expect(screen.getByTestId("selected-code").textContent).toBe("E2E-TILL"));
-    await waitFor(() => expect(screen.getByTestId("session-phase").textContent).toBe("active"));
+    await waitFor(() => expect(stub.calls.some((c) => c.url.startsWith("/api/v1/pos/devices"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId("selected-code").textContent).toBe("none");
+    expect(stub.calls.some((c) => c.url.startsWith("/api/v1/pos/sessions"))).toBe(false);
   });
 });

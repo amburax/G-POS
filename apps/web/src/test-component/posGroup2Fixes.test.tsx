@@ -108,7 +108,7 @@ describe("POS Group 2 fixes — component checks", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("submits catalog unitPriceMinor and total discount on line-discounted sale, and exposes working Return/Exchange links", async () => {
+  it("offers no item discount (per-item GST waits for CA sign-off) and shows GSTIN and Return/Exchange links after the sale", async () => {
     const user = userEvent.setup();
     const scannedShirt = {
       ...SHIRT,
@@ -128,9 +128,9 @@ describe("POS Group 2 fixes — component checks", () => {
             body: {
               sale: {
                 ...SALE,
-                totalMinor: 116910,
-                discountMinor: 12990,
-                paidMinor: 116910,
+                totalMinor: 129900,
+                discountMinor: 0,
+                paidMinor: 129900,
                 storeName: "Main Store",
                 storeCode: "MAIN",
                 storeAddressLine: "12 MG Road",
@@ -147,12 +147,12 @@ describe("POS Group 2 fixes — component checks", () => {
                     sku: "SHIRT-M-BLUE",
                     quantity: 1,
                     unitPriceMinor: 129900,
-                    lineTotalMinor: 116910,
+                    lineTotalMinor: 129900,
                     size: "M",
                     colour: "Blue",
                   },
                 ],
-                payments: [{ method: "CASH", status: "COMPLETED", amountMinor: 116910, reference: null }],
+                payments: [{ method: "CASH", status: "COMPLETED", amountMinor: 129900, reference: null }],
               },
             },
           },
@@ -168,11 +168,11 @@ describe("POS Group 2 fixes — component checks", () => {
             body: {
               sale: {
                 ...SALE,
-                totalMinor: 116910,
-                subtotalMinor: 111343,
-                taxMinor: 5567,
-                discountMinor: 12990,
-                paidMinor: 116910,
+                totalMinor: 129900,
+                subtotalMinor: 123714,
+                taxMinor: 6186,
+                discountMinor: 0,
+                paidMinor: 129900,
               },
               duplicate: false,
             },
@@ -192,12 +192,8 @@ describe("POS Group 2 fixes — component checks", () => {
     );
 
     await user.type(screen.getByLabelText(/^search products$/i), "8901234567890{Enter}");
-    const lineDiscountBtn = await screen.findByRole("button", { name: /^apply discount on cotton shirt$/i });
-    await user.click(lineDiscountBtn);
-
-    await user.click(screen.getByRole("button", { name: "10%" }));
-    await user.click(screen.getByRole("button", { name: "Minor flaw" }));
-    await user.click(screen.getByRole("button", { name: /^apply discount$/i }));
+    await screen.findByRole("button", { name: /^remove cotton shirt from cart$/i });
+    expect(screen.queryByRole("button", { name: /^apply discount on cotton shirt$/i })).toBeNull();
 
     await user.click(document.getElementById("complete-sale-btn") as HTMLButtonElement);
 
@@ -206,9 +202,8 @@ describe("POS Group 2 fixes — component checks", () => {
     expect(post).toBeDefined();
     expect(post?.body).toMatchObject({
       lines: [{ variantId: "var-1", quantity: 1, unitPriceMinor: 129900 }],
-      discountMinor: 12990,
-      discountReason: "Minor flaw",
     });
+    expect(post?.body).not.toHaveProperty("discountMinor");
 
     await waitFor(() => expect(screen.getByTestId("receipt-gstin").textContent).toContain("29ABCDE1234F1Z5"));
 

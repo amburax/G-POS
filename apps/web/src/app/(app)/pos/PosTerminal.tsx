@@ -308,6 +308,15 @@ function stockPill(quantity: number | null | undefined, reserved?: number | null
 /** How long an empty, loading grid waits before saying so and offering a retry. */
 const SLOW_LOAD_MS = 6000;
 
+/**
+ * Item (line) discounts stay off for now. The sale API takes one whole-bill discount and
+ * spreads it over every line by value (`allocateDiscount` in saleTotals), so an item discount
+ * sent that way lands partly on the other items, prints the wrong discount per item, and can
+ * put the discounted garment in the wrong GST slab (5%/12% at ₹1,000 per piece). Turning this
+ * on needs per-line discounts in the GST code, which waits for CA sign-off (TSK-018).
+ */
+const ITEM_DISCOUNTS_ENABLED: boolean = false;
+
 /** Cash a customer is likely to hand over: the total rounded up to the next 100, 500 and 1,000. */
 function tenderSuggestions(totalMinor: number): number[] {
   const total = totalMinor / 100;
@@ -2294,9 +2303,9 @@ export function PosTerminal(props: {
                     />
                   </div>
                   <div
-                    onClick={() => setLineDiscountLine(line)}
-                    className="cursor-pointer select-none group-hover:opacity-95"
-                    title="Click to apply item discount"
+                    onClick={ITEM_DISCOUNTS_ENABLED ? () => setLineDiscountLine(line) : undefined}
+                    className={ITEM_DISCOUNTS_ENABLED ? "cursor-pointer select-none group-hover:opacity-95" : "select-none"}
+                    title={ITEM_DISCOUNTS_ENABLED ? "Click to apply item discount" : undefined}
                   >
                     <p className="min-w-0 truncate text-[12px] font-semibold leading-tight text-slate-900 group-hover:text-sky-700 transition-colors">
                       {line.productName}
@@ -2342,15 +2351,17 @@ export function PosTerminal(props: {
                     >
                       <Printer className="h-3.5 w-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setLineDiscountLine(line)}
-                      title="Item discount (% or ₹ off)"
-                      aria-label={`Apply discount on ${line.productName}`}
-                      className="amb-focus flex min-h-11 min-w-11 lg:h-6 lg:w-6 lg:min-h-0 lg:min-w-0 cursor-pointer items-center justify-center rounded-md text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700"
-                    >
-                      <Tag className="h-3.5 w-3.5" />
-                    </button>
+                    {ITEM_DISCOUNTS_ENABLED && (
+                      <button
+                        type="button"
+                        onClick={() => setLineDiscountLine(line)}
+                        title="Item discount (% or ₹ off)"
+                        aria-label={`Apply discount on ${line.productName}`}
+                        className="amb-focus flex min-h-11 min-w-11 lg:h-6 lg:w-6 lg:min-h-0 lg:min-w-0 cursor-pointer items-center justify-center rounded-md text-sky-600 transition-colors hover:bg-sky-50 hover:text-sky-700"
+                      >
+                        <Tag className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setQuantity(line.variantId, 0)}
@@ -2361,9 +2372,9 @@ export function PosTerminal(props: {
                     </button>
                   </div>
                   <div
-                    onClick={() => setLineDiscountLine(line)}
-                    className="cursor-pointer select-none min-w-0"
-                    title="Click to apply item discount"
+                    onClick={ITEM_DISCOUNTS_ENABLED ? () => setLineDiscountLine(line) : undefined}
+                    className={ITEM_DISCOUNTS_ENABLED ? "cursor-pointer select-none min-w-0" : "select-none min-w-0"}
+                    title={ITEM_DISCOUNTS_ENABLED ? "Click to apply item discount" : undefined}
                   >
                     <p className="min-w-0 truncate text-[11px] leading-tight text-slate-500">
                       <span className="font-semibold tabular-nums text-slate-700">{formatMinor(line.unitPriceMinor)}</span>

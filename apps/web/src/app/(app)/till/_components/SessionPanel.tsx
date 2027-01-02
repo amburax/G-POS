@@ -148,15 +148,19 @@ function DevicePicker({
                     : "border-amb-line-strong bg-amb-raised hover:bg-amb-sunken"
                 }`}
               >
-                <span className="flex items-center justify-between gap-2 text-sm font-semibold text-amb-ink">
-                  <span>{device.code}</span>
+                {/* Code and name first, badge last: the button's accessible name stays
+                    "<code> <name>", which is how people and tests find a till. */}
+                <span className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-amb-ink">{device.code}</span>
+                    <span className="block text-xs text-amb-ink-muted">{device.name}</span>
+                  </span>
                   {device.activeSessionId && (
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                       Shift open
                     </span>
                   )}
                 </span>
-                <span className="block text-xs text-amb-ink-muted">{device.name}</span>
               </button>
             ))}
           </div>
