@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Store, X } from "lucide-react";
-import { NAVIGATION } from "./navigation";
+import { NAVIGATION, isNavItemVisibleForRole, type ViewerRole } from "./navigation";
 import { cn } from "@/lib/utils";
 
 export interface AppSidebarProps {
@@ -14,6 +14,7 @@ export interface AppSidebarProps {
   storeCode?: string;
   tillOpen?: boolean;
   allowedModules?: string[] | null;
+  viewerRole?: ViewerRole;
   isMobileOpen?: boolean;
   onMobileClose?: () => void;
 }
@@ -30,6 +31,7 @@ export function AppSidebar({
   storeCode,
   tillOpen = false,
   allowedModules,
+  viewerRole,
   isMobileOpen,
   onMobileClose,
 }: AppSidebarProps) {
@@ -52,10 +54,11 @@ export function AppSidebar({
           return allowedModules.includes(item.id);
         }
 
-        return true;
+        // 3. Otherwise apply role-based default visibility
+        return isNavItemVisibleForRole(item.id, viewerRole);
       }),
     })).filter((section) => section.items.length > 0);
-  }, [tenantCapabilities, allowedModules]);
+  }, [tenantCapabilities, allowedModules, viewerRole]);
 
   const SidebarContent = (
     <aside
@@ -99,10 +102,12 @@ export function AppSidebar({
         </div>
       </div>
 
-      <nav className="relative mt-5 flex-1 overflow-y-auto px-3 pb-4">
+      <nav className="relative mt-3 flex-1 overflow-y-auto px-3 pb-3">
         {filteredNav.map((group) => (
-          <div key={group.title || 'group'} className="mb-5">
-            <p className="mb-2 px-3 text-[9px] font-semibold uppercase tracking-[.14em] text-slate-500">{group.title}</p>
+          <div key={group.title || 'group'} className="mb-3.5">
+            {group.title && (
+              <p className="mb-1.5 px-3 text-[9px] font-semibold uppercase tracking-[.14em] text-slate-500">{group.title}</p>
+            )}
             {group.items.map((item) => {
               const active = isActive(pathname, item.href);
               const Icon = item.icon;
@@ -114,7 +119,7 @@ export function AppSidebar({
                   // The active route is announced, not only shown in colour.
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "group mb-1 flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-[11px] lg:min-h-0 font-medium transition-colors",
+                    "group mb-0.5 flex min-h-11 items-center gap-3 rounded-md px-3 py-1.5 text-[11px] lg:min-h-0 font-medium transition-colors",
                     active ? "bg-sky-50 text-sky-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                   )}
                 >

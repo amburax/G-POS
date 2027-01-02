@@ -188,3 +188,34 @@ test("the drawer is absent until it is opened", () => {
   render(<AppSidebar tenantCapabilities={["RETAIL"]} isMobileOpen={false} />);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("sidebar groups counter operations together and hides admin modules from counter staff", () => {
+  render(
+    <AppSidebar
+      tenantCapabilities={["RETAIL"]}
+      viewerRole={{ tenantRole: "STAFF", membershipRole: "CASHIER" }}
+    />,
+  );
+
+  expect(screen.getByText("Counter")).toBeTruthy();
+  expect(screen.getByText("Till")).toBeTruthy();
+  expect(screen.getByText("POS")).toBeTruthy();
+  expect(screen.getByText("Customers")).toBeTruthy();
+  expect(screen.queryByText("Reports")).toBeNull();
+  expect(screen.queryByText("Staff")).toBeNull();
+  expect(screen.queryByText("Stores")).toBeNull();
+  expect(screen.queryByText("Store & Settings")).toBeNull();
+});
+
+test("sidebar shows full retail navigation to owners", () => {
+  render(
+    <AppSidebar
+      tenantCapabilities={["RETAIL"]}
+      viewerRole={{ tenantRole: "OWNER", membershipRole: "STORE_MANAGER" }}
+    />,
+  );
+
+  expect(screen.getByText("Reports")).toBeTruthy();
+  expect(screen.getByText("Staff")).toBeTruthy();
+  expect(screen.getByText("Store & Settings")).toBeTruthy();
+});

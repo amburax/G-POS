@@ -3,6 +3,7 @@
 import * as React from "react";
 import { AppSidebar } from "./AppSidebar";
 import { AppHeader } from "./AppHeader";
+import type { ViewerRole } from "./navigation";
 import type { StoreOption } from "./StoreSwitcher";
 
 export interface AppShellProps {
@@ -21,6 +22,7 @@ export interface AppShellProps {
   tillOpen?: boolean;
   /** Custom allowed modules for this staff member (null = unrestricted / role default). */
   allowedModules?: string[] | null;
+  viewerRole?: ViewerRole;
 }
 
 export function AppShell({
@@ -36,6 +38,7 @@ export function AppShell({
   canSell,
   tillOpen,
   allowedModules,
+  viewerRole,
 }: AppShellProps) {
   const [isMobileOpen, setIsMobileOpen] = React.useState(false);
 
@@ -48,6 +51,7 @@ export function AppShell({
         storeCode={storeCode}
         tillOpen={tillOpen}
         allowedModules={allowedModules}
+        viewerRole={viewerRole}
         isMobileOpen={isMobileOpen}
         onMobileClose={() => setIsMobileOpen(false)}
       />

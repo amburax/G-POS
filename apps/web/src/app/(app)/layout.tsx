@@ -101,6 +101,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       canSell={context.canSell}
       tillOpen={tillOpen}
       allowedModules={allowedModules}
+      viewerRole={{ tenantRole: context.tenantRole, membershipRole: context.membershipRole }}
     >
       {children}
     </AppShell>
